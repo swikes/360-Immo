@@ -371,6 +371,7 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
         demande_agence: agence, demande_agence_le: agence ? new Date().toISOString() : null,
         code_vitrine: `c${id.slice(-5)}`, cree_le: new Date().toISOString(), modifie_le: new Date().toISOString(),
         emails_messages: true, emails_visites: true, emails_annonces: true, suspendu_le: null, suspension_motif: null,
+        avis_vus_le: new Date().toISOString(),
       });
       return id;
     },
@@ -1040,10 +1041,34 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
       const pris = f.visites.filter((v) => v.annonce_id === corps?.annonce && v.statut === "confirmee" && aVenir(v));
       return json(pris.map((v) => String(v.creneau).replace(".000Z", "+00:00")).sort()); // écrit comme par la base
     }
-    if (req.method() === "POST" && ["/rest/v1/rpc/mes_visites", "/rest/v1/rpc/repondre_visite", "/rest/v1/rpc/compteurs"].includes(url.pathname)) {
+    if (req.method() === "POST" && ["/rest/v1/rpc/mes_visites", "/rest/v1/rpc/repondre_visite", "/rest/v1/rpc/compteurs",
+      "/rest/v1/rpc/marquer_avis_vus"].includes(url.pathname)) {
       if (!moi) return json({ code: "42501", message: "permission denied for function" }, 401);
       const fonction = url.pathname.slice(13);
+      const monProfil = f.profils.get(moi.id);
+      if (fonction === "marquer_avis_vus") {
+        const jusque = String(corps?.jusqu_au);
+        if (monProfil && jusque > String(monProfil.avis_vus_le ?? "")) monProfil.avis_vus_le = jusque;
+        return route.fulfill({ status: 204 });
+      }
       if (fonction === "compteurs") {
+        // la cloche de l'annonceur (mêmes règles que avis_compte : supabase/migrations/…_avis_compte.sql)
+        const REPONSES = ["agence_validee", "agence_refusee", "compte_suspendu", "compte_reactive", "numero_libere"];
+        const avis = [
+          ...f.moderations.filter((m) => m.auteur_id === moi.id && ["publiee", "refusee", "retiree"].includes(String(m.decision))).map((m) => {
+            const a = f.annonces.find((x) => x.id === m.annonce_id);
+            return { genre: `annonce_${m.decision}`, titre: m.titre, detail: m.motif, le: m.le, annonce: a ? { id: a.id, titre: a.titre,
+              reference: a.reference, en_ligne: a.statut === "publiee" && (!a.expire_le || String(a.expire_le) > new Date().toISOString()),
+              a_corriger: a.statut === "refusee" } : null };
+          }),
+          ...f.verifications.filter((v) => v.profil_id === moi.id && v.traitee_le && v.statut !== "soumise").map((v) => ({
+            genre: `verification_${v.statut}`, detail: v.motif ?? null, le: v.traitee_le, annonce: null,
+            titre: v.type === "identite" ? "Votre identité" : v.type === "agence" ? f.agences.find((x) => x.id === v.agence_id)?.nom ?? null
+              : f.annonces.find((x) => x.id === v.annonce_id)?.titre ?? null })),
+          ...f.moderations.filter((m) => m.compte_id === moi.id && REPONSES.includes(String(m.decision)))
+            .map((m) => ({ genre: m.decision, titre: null, detail: m.motif, le: m.le, annonce: null })),
+        ].sort((x, y) => (String(x.le) < String(y.le) ? 1 : -1)).slice(0, 10)
+          .map((x) => ({ ...x, nouveau: String(x.le) > String(monProfil?.avis_vus_le ?? "") }));
         const messages = f.messages.filter((m) => {
           const c = f.conversations.find((x) => x.id === m.conversation_id);
           return !!c && (c.client_id === moi.id || c.annonceur_id === moi.id) && m.auteur_id !== moi.id && !m.lu_le;
@@ -1078,7 +1103,7 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
             ...aVisiter.map((v) => ({ genre: "visite", titre: (v.annonce as Ligne | null)?.titre, detail: (v.annonce as Ligne | null)?.reference, le: v.cree_le })),
           ].sort((x, y) => (String(x.le) < String(y.le) ? 1 : -1)).slice(0, 10),
         } : null;
-        return json({ messages, visites, rappels, moderation, equipe });
+        return json({ messages, visites, rappels, moderation, equipe, avis });
       }
       if (fonction === "repondre_visite") {
         const v = f.visites.find((x) => x.id === corps?.visite);
@@ -1233,9 +1258,9 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
           par: [f.profils.get(moi.id)?.prenom, f.profils.get(moi.id)?.nom].filter(Boolean).join(" ") || null,
           auteur_id: a.auteur_id, doublon });
       const nomDe = (p: Ligne) => [p.prenom, p.nom].filter(Boolean).join(" ") || "Sans nom";
-      const action = (decision: string, cible: string, motif: string | null) =>
+      const action = (decision: string, cible: string, motif: string | null, compte: unknown = null) =>
         f.moderations.push({ annonce_id: null, reference: null, titre: cible, decision, motif, le: new Date().toISOString(),
-          par: nomDe(f.profils.get(moi.id) ?? {}) });
+          par: nomDe(f.profils.get(moi.id) ?? {}), compte_id: compte });
       const fiche = (p: Ligne) => ({
         id: p.id, prenom: p.prenom, nom: p.nom, email: f.comptes.find((c) => c.id === p.id)?.email ?? null, telephone: p.telephone ?? null,
         role: p.role, agence: f.agences.find((x) => x.id === p.agence_id)?.nom ?? null, demande_agence: p.demande_agence ?? null,
@@ -1502,12 +1527,12 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
           for (const o of f.annonces.filter((x) => x.auteur_id === cible.id && (x.statut === "publiee" || x.statut === "en_attente"))) {
             Object.assign(o, { statut: "refusee", motif_refus: `Compte suspendu : ${motif}` });
           }
-          action("compte_suspendu", nomDe(cible), motif);
+          action("compte_suspendu", nomDe(cible), motif, cible.id);
           return route.fulfill({ status: 204 });
         case "reactiver_compte":
           if (!cible?.suspendu_le) return refus("Ce compte n'est pas suspendu.");
           Object.assign(cible, { suspendu_le: null, suspension_motif: null });
-          action("compte_reactive", nomDe(cible), null);
+          action("compte_reactive", nomDe(cible), null, cible.id);
           return route.fulfill({ status: 204 });
         case "admin_equipe":
           return json([...f.profils.values()].filter((p) => p.role === "admin").map((p) => ({ ...fiche(p), depuis: null }))
@@ -1542,13 +1567,13 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
             f.agences.push(ag);
           }
           Object.assign(cible, { role: cible.role === "admin" ? "admin" : "agence", agence_id: ag.id, demande_agence: null, demande_agence_le: null });
-          action("agence_validee", nomDe(cible), String(ag.nom));
+          action("agence_validee", nomDe(cible), String(ag.nom), cible.id);
           return json(ag.id);
         }
         case "refuser_agence":
           if (!cible?.demande_agence) return refus("Plus de demande d'agence pour ce compte.");
           if (motif.length < 5) return refus("Écrivez le motif : la personne le recevra par e-mail.");
-          action("agence_refusee", nomDe(cible), `${cible.demande_agence} : ${motif}`);
+          action("agence_refusee", nomDe(cible), `${cible.demande_agence} : ${motif}`, cible.id);
           Object.assign(cible, { demande_agence: null, demande_agence_le: null });
           return route.fulfill({ status: 204 });
         case "admin_agences":
@@ -1646,7 +1671,7 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
           if (!cible) return refus("Compte introuvable.");
           if (!cible.telephone) return refus("Ce compte n'a pas de numéro.");
           if (motif.length < 5) return refus("Écrivez le motif : la personne le recevra par e-mail.");
-          action("numero_libere", nomDe(cible), `${cible.telephone} : ${motif}`);
+          action("numero_libere", nomDe(cible), `${cible.telephone} : ${motif}`, cible.id);
           cible.telephone = null;
           return route.fulfill({ status: 204 });
         case "traiter_signalements":

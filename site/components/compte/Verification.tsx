@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import Icone, { type NomIcone } from "@/components/Icone";
 import { urlLogo } from "@/lib/annonces-en-ligne";
+import { ecouterAvis } from "@/lib/avis-compte";
 import { messageErreur } from "@/lib/compte";
 import { dateComplete } from "@/lib/format";
 import { taille } from "@/lib/photos";
@@ -35,10 +36,12 @@ export default function Verification({ moi }: { moi: string }) {
   useEffect(() => {
     let actif = true;
     mesVerifications().then((d) => actif && setDonnees(d), (e) => actif && setErreur(messageErreur(e)));
+    const arreter = ecouterAvis(() => void charger()); // l'équipe vient de répondre
     return () => {
       actif = false;
+      arreter();
     };
-  }, []);
+  }, [charger]);
   const envoye = () => {
     setFait("Documents envoyés : l'équipe 360Immo.ci les vérifie et vous répond par e-mail.");
     void charger();
