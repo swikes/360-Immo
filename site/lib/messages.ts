@@ -6,6 +6,7 @@
  * Le nombre de messages non lus (pastille du menu) est relu toutes les minutes et quand on revient sur la page.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { equipeSuivie, recevoirEquipe, type Equipe } from "./alertes-equipe";
 import { useCompte } from "./compte";
 import { relancerEmails } from "./relance-emails";
 import { supabase } from "./supabase";
@@ -84,8 +85,10 @@ async function relire() {
   if (!sb || !compte) return;
   const { data, error } = await sb.rpc("compteurs");
   if (error || compte !== compteSuivi) return;
-  compteurs = { ...ZERO, ...(data as Partial<Compteurs>) };
+  const { equipe, ...reste } = data as Partial<Compteurs> & { equipe?: Equipe | null };
+  compteurs = { ...ZERO, ...reste };
   abonnes.forEach((f) => f());
+  recevoirEquipe(equipe ?? null); // la cloche de l'équipe
 }
 
 /** À appeler après avoir lu ou envoyé des messages, ou répondu à une demande de visite */
@@ -108,7 +111,11 @@ export function useCompteurs(): Compteurs {
 /** Nombre de messages non lus */
 export const useNonLus = (): number => useCompteurs().messages;
 
-/** Barre du haut : relit les compteurs à la connexion, toutes les minutes et au retour sur la page */
+/** Relevé des compteurs : toutes les minutes ; pour l'équipe, toutes les 10 secondes (30 quand l'onglet est caché : la
+ *  cloche sonne aussi quand on travaille dans une autre fenêtre) */
+const RELEVE = 60_000, RELEVE_EQUIPE = 10_000, RELEVE_EQUIPE_CACHE = 30_000;
+
+/** Barre du haut : relit les compteurs à la connexion, régulièrement et au retour sur la page */
 export function useSuiviCompteurs(): Compteurs {
   const { etat, utilisateur } = useCompte();
   const id = etat === "connecte" ? (utilisateur?.id ?? null) : null;
@@ -116,14 +123,25 @@ export function useSuiviCompteurs(): Compteurs {
     compteSuivi = id;
     compteurs = ZERO;
     abonnes.forEach((f) => f());
+    recevoirEquipe(null);
     if (!id) return;
-    void relire();
-    const releve = () => document.visibilityState === "visible" && void relire();
-    const minute = window.setInterval(releve, 60_000);
-    document.addEventListener("visibilitychange", releve);
+    let fini = false, minuterie = 0;
+    const visible = () => document.visibilityState === "visible";
+    const programmer = () => {
+      if (fini) return;
+      const attente = !equipeSuivie() ? RELEVE : visible() ? RELEVE_EQUIPE : RELEVE_EQUIPE_CACHE;
+      minuterie = window.setTimeout(() => {
+        if (visible() || equipeSuivie()) void relire().catch(() => undefined).finally(programmer);
+        else programmer();
+      }, attente);
+    };
+    void relire().catch(() => undefined).finally(programmer);
+    const retour = () => visible() && void relire();
+    document.addEventListener("visibilitychange", retour);
     return () => {
-      window.clearInterval(minute);
-      document.removeEventListener("visibilitychange", releve);
+      fini = true;
+      window.clearTimeout(minuterie);
+      document.removeEventListener("visibilitychange", retour);
     };
   }, [id]);
   return useCompteurs();

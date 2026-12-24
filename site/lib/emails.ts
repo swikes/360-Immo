@@ -8,6 +8,8 @@
  *   moderation    décision de l'équipe : annonce en ligne, refusée ou retirée (avec le motif)
  *   compte        compte agence validé ou refusé, compte suspendu ou réactivé, accès à l'espace Administration,
  *                 vérification (identité, agence, bien) validée ou refusée, numéro de téléphone libéré
+ *   equipe        nouvelle demande à traiter (à chaque membre de l'équipe) : annonce à vérifier, documents à vérifier,
+ *                 compte agence demandé, annonce signalée (supabase/migrations/…_alertes_equipe.sql)
  *   contact       nouvelle demande du formulaire Contact (à chaque membre de l'équipe, qui répond depuis l'Administration)
  *   reponse_contact  réponse de l'équipe à un message du formulaire Contact, au nom de 360Immo.ci (à l'adresse laissée
  *                 dans le formulaire ; « Répondre » écrit à l'adresse d'envoi du site, contact@360immo.ci)
@@ -25,10 +27,11 @@ const dateComplete = (jour: string) =>
   new Date(`${jour.slice(0, 10)}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 import { SUJETS_CONTACT, type SujetContact } from "./contact";
 import { formaterPrix } from "./format";
+import { MOTIFS_SIGNALEMENT, type MotifSignalement } from "./signalement";
 
 export type NotificationAEnvoyer = {
   id: string;
-  modele: "message" | "visite" | "rappel" | "alerte" | "fin_annonce" | "moderation" | "compte" | "contact" | "offre" | "reponse_contact";
+  modele: "message" | "visite" | "rappel" | "alerte" | "fin_annonce" | "moderation" | "compte" | "contact" | "offre" | "reponse_contact" | "equipe";
   /** adresse du destinataire (compte, ou adresse laissée sans compte) */
   email: string | null;
   prenom: string | null;
@@ -197,6 +200,9 @@ export function composerEmail(n: NotificationAEnvoyer, site: string): EmailPret 
       .p(d.email ? "Répondez-lui depuis l'Administration (bouton « Répondre ») : la réponse part au nom de 360Immo.ci, jamais de votre adresse personnelle."
         : "Rappelez cette personne, puis marquez la demande comme traitée.")
       .bouton(d.email ? "Répondre depuis l'Administration" : "Voir les demandes de contact", "/admin?section=contact");
+    pied = ["Vous recevez cet e-mail parce que vous faites partie de l'équipe 360Immo.ci."];
+  } else if (n.modele === "equipe") {
+    ({ sujet, apercu } = demandeEquipe(d, corps));
     pied = ["Vous recevez cet e-mail parce que vous faites partie de l'équipe 360Immo.ci."];
   } else if (n.modele === "reponse_contact") {
     const sujetDemande = SUJETS_CONTACT[d.sujet as SujetContact] ?? SUJETS_CONTACT.autre;
@@ -412,6 +418,46 @@ export function composerEmail(n: NotificationAEnvoyer, site: string): EmailPret 
 
   const { html, texte } = page(sujet, apercu, corps, pied, site);
   return { a: String(n.email), nom: destinataire, sujet, html, texte, desabonnement, etiquette: n.modele, repondreA };
+}
+
+/** Une demande vient d'arriver : à l'équipe, avec un bouton vers l'onglet de l'Administration où la traiter */
+function demandeEquipe(d: Record<string, unknown>, corps: Corps): { sujet: string; apercu: string } {
+  const annonce = d.annonce as Annonce | null | undefined;
+  const bien = annonce ? `${annonce.titre} (réf. ${annonce.reference})` : null;
+  const texte = (x: unknown) => (x ? String(x) : null);
+  if (d.evenement === "document") {
+    const quoi = d.type === "agence" ? "agence" : d.type === "bien" ? "bien" : "identité";
+    corps.p(`**${d.nom}** a envoyé des documents à vérifier.`)
+      .infos([["Vérification", quoi], ["Agence", texte(d.agence)], ["Annonce", bien]])
+      .p("Ouvrez-les depuis l'Administration, puis validez (badge) ou refusez avec un motif : la personne est prévenue par e-mail.")
+      .bouton("Voir les documents", "/admin?section=documents");
+    return { sujet: `Documents à vérifier (${quoi}) — ${d.nom}`, apercu: `${d.nom} attend votre réponse.` };
+  }
+  if (d.evenement === "agence") {
+    corps.p(`**${d.nom}** demande un compte agence.`)
+      .infos([["Agence", texte(d.agence)], ["Téléphone", texte(d.telephone)]])
+      .bouton("Voir la demande", "/admin?section=agences");
+    return { sujet: `Demande de compte agence — ${d.agence}`, apercu: `${d.nom} attend votre réponse.` };
+  }
+  if (d.evenement === "signalement") {
+    const motif = (MOTIFS_SIGNALEMENT[d.motif as MotifSignalement] ?? MOTIFS_SIGNALEMENT.autre).texte;
+    corps.p("Un visiteur a signalé une annonce en ligne :").infos([["Annonce", bien], ["Raison", motif]]);
+    if (d.message) corps.citation(String(d.message));
+    corps.bouton("Voir le signalement", "/admin?section=signalements");
+    return { sujet: `Annonce signalée — ${annonce?.titre ?? ""}`, apercu: motif };
+  }
+  const unite = uniteLoyer(d.loyer_par as Parameters<typeof uniteLoyer>[0]);
+  const changee = d.reverification === true;
+  corps.p(changee
+    ? `**${d.annonceur}** a beaucoup modifié une annonce déjà en ligne : elle attend votre accord pour y revenir.`
+    : `**${d.annonceur}** a envoyé une annonce : elle attend votre accord pour être publiée.`)
+    .infos([["Annonce", bien], ["Commune", texte(d.commune)], ["Prix", `${formaterPrix(Number(d.prix))} FCFA${unite ? ` / ${unite}` : ""}`],
+      ["Agence", texte(d.agence)]])
+    .bouton("Vérifier l'annonce", "/admin?section=verifier");
+  return {
+    sujet: `${changee ? "Annonce modifiée à vérifier" : "Annonce à vérifier"} — ${annonce?.titre ?? ""}`,
+    apercu: `${d.annonceur} attend votre réponse.`,
+  };
 }
 
 /** Demande de visite et réponses : à l'annonceur, ou au visiteur (avec ou sans compte) */

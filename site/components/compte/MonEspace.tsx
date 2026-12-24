@@ -33,6 +33,7 @@ import Statistiques from "./Statistiques";
 import SuiviContacts from "./SuiviContacts";
 import Verification from "./Verification";
 import Visites from "./Visites";
+import { totalEquipe, useAlertesEquipe } from "@/lib/alertes-equipe";
 import { useFavoris } from "@/lib/favoris";
 import { dateComplete } from "@/lib/format";
 import { useCompteurs } from "@/lib/messages";
@@ -87,6 +88,9 @@ function Espace({ section: sectionInitiale, conversation = null, annonce = null,
   const id = utilisateur?.id;
   const favoris = useFavoris().ids.length;
   const { messages: nonLus, visites, rappels, moderation } = useCompteurs();
+  // équipe : le même nombre que la cloche de la barre du haut
+  const { equipe } = useAlertesEquipe();
+  const aTraiter = equipe ? totalEquipe(equipe) : moderation;
 
   // Pas connecté : direction la connexion, avec retour ici ensuite
   useEffect(() => {
@@ -197,7 +201,7 @@ function Espace({ section: sectionInitiale, conversation = null, annonce = null,
               <Link href="/admin" className={s.lien}>
                 <Icone nom="bouclier" taille={17} />
                 Administration
-                {moderation > 0 && <span className={s.pastille} aria-label={`${moderation} à traiter`}>{moderation}</span>}
+                {aTraiter > 0 && <span className={s.pastille} aria-label={`${aTraiter} à traiter`}>{aTraiter}</span>}
               </Link>
             </>
           )}

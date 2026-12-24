@@ -12,6 +12,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import { relancerEmails } from "./relance-emails";
 import { baseConfiguree, supabase } from "./supabase";
 
 export type EtatCompte = {
@@ -171,6 +172,7 @@ export async function enregistrerProfil(id: string, champs: Partial<ChampsProfil
   if (!sb) throw new Error("indisponible");
   const { data, error } = await sb.from("profils").update(champs).eq("id", id).select("*").single();
   if (error) throw error;
+  if (champs.demande_agence) relancerEmails(); // demande de compte agence : l'équipe est prévenue tout de suite
   return data as Profil;
 }
 

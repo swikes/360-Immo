@@ -16,6 +16,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import Icone, { IconeFacebook, IconeGoogle, IconeWhatsApp } from "@/components/Icone";
 import { useAntiRobot } from "@/lib/anti-robot";
 import { messageErreur, useCompte } from "@/lib/compte";
+import { relancerEmails } from "@/lib/relance-emails";
 import { seSouvenir, supabase } from "@/lib/supabase";
 import BlocTelephones, { TELEPHONES_VIDES, champsTelephones, erreurTelephones, type Telephones } from "./BlocTelephones";
 import { ChampMotDePasse, ChampTexte, emailValide } from "./Champs";
@@ -404,6 +405,7 @@ function FormulaireInscription({ actif, versConnexion, preparer }: PropsInscript
       },
     });
     setEnvoi(false);
+    if (!error && agence) relancerEmails(); // demande de compte agence : l'équipe est prévenue tout de suite
     if (data.session) return; // connecté tout de suite : direction l'accueil
     preparer(null);
     if (error) setErreur(messageErreur(error));
