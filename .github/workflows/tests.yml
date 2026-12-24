@@ -1,8 +1,14 @@
-# Tests automatiques : à chaque envoi sur GitHub (toutes les branches, donc aussi les pull requests),
-# les pages sont ouvertes dans un navigateur, sur ordinateur et sur téléphone.
-# Deux parties : la maquette HTML (racine du dépôt) et le nouveau site Next.js (dossier site/).
-# Résultat : ✅ ou ❌ à côté du commit et sur la pull request ; en cas d'échec, le rapport
-# détaillé (captures d'écran comprises) est téléchargeable dans l'onglet « Actions ».
+# Tests automatiques : à chaque envoi sur GitHub (toutes les branches, donc aussi les pull requests), les pages sont
+# ouvertes dans un navigateur, sur ordinateur et sur téléphone. Seulement ce qui est utile (.github/tri-essais.sh) :
+#   guides (.md), vidéos (video/), méthodes (.claude/)   aucun essai
+#   nouveau site (site/)                                 les essais du site, répartis sur 3 machines
+#   ancienne maquette (racine du dépôt), réglages        tout
+# Sur une même branche, un contenu déjà vérifié n'est pas rejoué (un guide ajouté après le code, par exemple) ; après une
+# fusion, main le rejoue une fois (GitHub ne partage pas ces marques d'une branche vers main). Tout rejouer : onglet
+# « Actions » → « Run workflow ».
+# Résultat : ✅ ou ❌ à côté du commit. « Pages, boutons et formulaires » résume tout : c'est cette ligne que la règle
+# « Test before merge » de GitHub exige avant une fusion. NE PAS LA RENOMMER, sinon plus aucune fusion n'est possible.
+# En cas d'échec, le rapport détaillé (captures d'écran comprises) est téléchargeable dans l'onglet « Actions ».
 name: Tests automatiques
 
 on:
@@ -12,13 +18,65 @@ on:
 permissions:
   contents: read
 
+# Un nouvel envoi sur une branche remplace l'essai en cours ; sur main, chaque fusion va au bout
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  tests:
-    name: Pages, boutons et formulaires
+  tri:
+    name: Ce qui a changé
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      site: ${{ steps.tri.outputs.site == 'oui' && steps.site.outputs.cache-hit != 'true' && 'oui' || 'non' }}
+      maquette: ${{ steps.tri.outputs.maquette == 'oui' && steps.maquette.outputs.cache-hit != 'true' && 'oui' || 'non' }}
+      cle_site: ${{ steps.tri.outputs.cle_site }}
+      cle_maquette: ${{ steps.tri.outputs.cle_maquette }}
+    steps:
+      - name: Récupérer le code et son historique
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Sur une branche : par rapport à main ; sur main : par rapport à la version d'avant ; à la main : tout
+      - name: Comparer
+        id: tri
+        env:
+          EVENEMENT: ${{ github.event_name }}
+          BRANCHE: ${{ github.ref }}
+          AVANT: ${{ github.event.before }}
+        run: |
+          case "$EVENEMENT:$BRANCHE" in
+            workflow_dispatch:*) avant="" ;;
+            push:refs/heads/main) avant="$AVANT" ;;
+            *) avant="origin/main" ;;
+          esac
+          bash .github/tri-essais.sh "$avant" | tee -a "$GITHUB_OUTPUT"
+
+      # Ces mêmes fichiers ont-ils déjà réussi leurs essais ? (marque posée par « Pages, boutons et formulaires »)
+      - name: Site déjà vérifié ?
+        id: site
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .essais-reussis
+          key: essais-site-${{ steps.tri.outputs.cle_site }}
+          lookup-only: true
+
+      - name: Maquette déjà vérifiée ?
+        id: maquette
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .essais-reussis
+          key: essais-maquette-${{ steps.tri.outputs.cle_maquette }}
+          lookup-only: true
+
+  maquette:
+    name: Ancienne maquette
+    needs: tri
+    if: ${{ needs.tri.outputs.maquette == 'oui' }}
     # Ubuntu 24.04 fixé : sur la version suivante (26.04, devenue « ubuntu-latest »), Playwright 1.56 ne sait pas
     # installer Chromium (« Playwright does not support chromium on ubuntu26.04-x64 »)
     runs-on: ubuntu-24.04
@@ -50,8 +108,15 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
-  nouveau-site:
+  site:
     name: Nouveau site (Next.js)
+    needs: tri
+    if: ${{ needs.tri.outputs.site == 'oui' }}
+    strategy:
+      # une partie en échec n'arrête pas les autres : on voit tout ce qui ne va pas en une fois
+      fail-fast: false
+      matrix:
+        partie: [1, 2, 3]
     # Ubuntu 24.04 fixé : sur la version suivante (26.04, devenue « ubuntu-latest »), Playwright 1.56 ne sait pas
     # installer Chromium (« Playwright does not support chromium on ubuntu26.04-x64 »)
     runs-on: ubuntu-24.04
@@ -74,6 +139,7 @@ jobs:
         run: npm ci
 
       - name: Vérifier le code
+        if: ${{ matrix.partie == 1 }}
         run: npm run lint
 
       # Fausse base Supabase des tests (vraie base PGlite + annonces d'exemple), jamais la vraie :
@@ -101,8 +167,8 @@ jobs:
       - name: Installer le navigateur (Chromium)
         run: npx playwright install --with-deps chromium
 
-      - name: Lancer les tests (ordinateur + téléphone)
-        run: npx playwright test
+      - name: Lancer les tests (ordinateur + téléphone), un tiers par machine
+        run: npx playwright test --shard=${{ matrix.partie }}/3
         env:
           NEXT_TELEMETRY_DISABLED: 1
 
@@ -110,6 +176,41 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: rapport-nouveau-site
+          name: rapport-nouveau-site-${{ matrix.partie }}
           path: site/playwright-report/
           retention-days: 14
+
+  # Le résumé, exigé avant une fusion : réussi si tout ce qui devait être joué a réussi (« skipped » : rien à jouer).
+  # always() : même en cas d'arrêt, il doit dire « échec » ; un résumé sauté laisserait passer la fusion.
+  bilan:
+    name: Pages, boutons et formulaires
+    needs: [tri, maquette, site]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Résumé
+        env:
+          TRI: ${{ needs.tri.result }}
+          MAQUETTE: ${{ needs.maquette.result }}
+          SITE: ${{ needs.site.result }}
+        run: |
+          dire() { case "$1" in success) echo "réussi" ;; skipped) echo "rien à vérifier (inchangé, ou déjà vérifié)" ;; *) echo "ÉCHEC ou arrêté ($1)" ;; esac; }
+          { echo "- Nouveau site : $(dire "$SITE")"; echo "- Ancienne maquette : $(dire "$MAQUETTE")"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$TRI" = success ] || { echo "Le tri n'a pas abouti ($TRI)."; exit 1; }
+          for r in "$SITE" "$MAQUETTE"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done
+          mkdir -p .essais-reussis && date -u > .essais-reussis/le
+
+      - name: Retenir que ce site est vérifié
+        if: ${{ needs.site.result == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .essais-reussis
+          key: essais-site-${{ needs.tri.outputs.cle_site }}
+
+      - name: Retenir que cette maquette est vérifiée
+        if: ${{ needs.maquette.result == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .essais-reussis
+          key: essais-maquette-${{ needs.tri.outputs.cle_maquette }}
