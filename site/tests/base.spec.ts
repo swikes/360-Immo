@@ -75,7 +75,7 @@ test("Fonctions à pleins droits (security definer) : seules celles prévues son
     "semblables", "photos_ailleurs", "annonces_marche", "relever_prix", "effacer_vieux_emails", "noter_tache", "etat_surveillance",
     // offres payantes : seul le serveur du site confirme un paiement (après l'agrégateur) ; tâche du matin
     "paiement_a_payer", "confirmer_paiement", "echec_paiement", "appliquer_offre", "faire_remontee", "ajouter_premium",
-    "prendre_credit_remontee", "taches_offres",
+    "prendre_credit_remontee", "taches_offres", "noter_session_paiement", "paiements_a_verifier",
     // abonnements et Bien visité (étape 8b) : règles internes
     "prendre_remontee", "compte_abonne", "abonnement_agence", "annonces_en_ligne_agence"]) {
     expect(await appelables("authenticated")).not.toContain(interne);
@@ -2583,6 +2583,70 @@ test("Double authentification de l'équipe : sans le code de l'application (aal1
   await expect(en(db, admin, () => lignes("select public.admin_tableau()"), "aal1")).rejects.toThrow(/Réservé à l'équipe/);
   // un compte qui n'est pas de l'équipe n'en a jamais les droits, même avec un code
   expect(await estAdmin("aal2", awa)).toBe(false);
+});
+
+test("Paiement par SasPay : une seule page de paiement par achat ; ce qui reste à revérifier ; réservé au serveur", async () => {
+  type AVerifier = { id: string; statut: string; montant: number; session: string | null };
+  const aya = await inscrire(db, { prenom: "Aya", nom: "Konan" });
+  const serveur = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
+    await db.exec("set role service_role");
+    try {
+      return await lignes<T>(sql, params);
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  const annonce = await en(db, aya, async () => creerAnnonce(db, { ...(await annonceType(db)), titre: "Villa SasPay", statut: "en_attente" }));
+  await db.query("update public.annonces set statut = 'publiee' where id = $1", [annonce.id]);
+  const commencer = async (offre: string) =>
+    (await en(db, aya, () => lignes<{ p: { id: string; montant: number } }>("select public.commencer_paiement($1, $2) as p", [offre, annonce.id])))[0].p;
+  const presenter = async (id: string) =>
+    (await serveur<{ p: Record<string, unknown> }>("select public.paiement_a_payer($1, 'saspay') as p", [id]))[0].p;
+  const noter = async (id: string, session: string) =>
+    (await serveur<{ a: string | null }>("select public.noter_session_paiement($1, $2, $3) as a", [id, session, `https://pay.exemple/${session}`]))[0].a;
+  const aVerifier = async (montant: number | null = null) =>
+    (await serveur<{ l: AVerifier[] }>("select public.paiements_a_verifier('saspay', $1) as l", [montant]))[0].l;
+
+  const premium = await commencer("premium_30");
+  expect(await presenter(premium.id)).toMatchObject({ prenom: "Aya", nom_famille: "Konan", statut: "en_attente", session: null, session_adresse: null });
+  // pas de page ouverte : rien à revérifier avant un jour, puis à clore
+  expect(await aVerifier()).toEqual([]);
+  await db.query("update public.paiements set cree_le = now() - interval '25 hours' where id = $1", [premium.id]);
+  expect((await aVerifier()).map((p) => [p.id, p.session])).toEqual([[premium.id, null]]);
+
+  // Deux clics en même temps : la première page gardée sert aux deux
+  expect(await noter(premium.id, "s-1")).toBe("https://pay.exemple/s-1");
+  expect(await noter(premium.id, "s-2")).toBe("https://pay.exemple/s-1");
+  expect(await presenter(premium.id)).toMatchObject({ session: "s-1", session_adresse: "https://pay.exemple/s-1" });
+
+  // À revérifier : par montant (avis de SasPay), les plus récents d'abord, jamais ceux d'un autre fournisseur
+  const remontee = await commencer("remontee");
+  await presenter(remontee.id);
+  await noter(remontee.id, "s-3");
+  expect((await aVerifier()).map((p) => p.session)).toEqual(["s-3", "s-1"]);
+  expect((await aVerifier(5000)).map((p) => p.session)).toEqual(["s-1"]);
+  expect(await aVerifier(1234)).toEqual([]);
+  expect((await serveur<{ l: AVerifier[] }>("select public.paiements_a_verifier('simulation') as l"))[0].l.some((p) => p.session)).toBe(false);
+
+  // Refusé : encore revérifié 2 jours (le client peut réessayer sur la même page), et peut finir payé
+  await serveur("select public.echec_paiement($1, 'Refusé')", [premium.id]);
+  expect((await aVerifier(5000)).map((p) => p.statut)).toEqual(["echouee"]);
+  await db.query("update public.paiements set echouee_le = now() - interval '3 days' where id = $1", [premium.id]);
+  expect(await aVerifier(5000)).toEqual([]);
+  expect((await serveur<{ r: { statut: string } }>("select public.confirmer_paiement($1, 'TXN-1', 'Wave') as r", [premium.id]))[0].r.statut).toBe("payee");
+  // Avis d'une transaction qui a déjà payé un achat : rien à chercher parmi les autres
+  const avis = async (transaction: string) =>
+    (await serveur<{ l: AVerifier[] }>("select public.paiements_a_verifier('saspay', null, 40, $1) as l", [transaction]))[0].l.length;
+  expect([await avis("TXN-1"), await avis("TXN-autre")]).toEqual([0, 1]);
+  // Payé : plus de page à ouvrir, plus rien à revérifier
+  expect(await noter(premium.id, "s-9")).toBeNull();
+  await serveur("select public.confirmer_paiement($1, 'TXN-2', 'Wave')", [remontee.id]);
+  expect(await aVerifier()).toEqual([]);
+
+  for (const compte of [null, aya, admin]) {
+    await expect(en(db, compte, () => lignes("select public.noter_session_paiement($1, 'x', 'y')", [premium.id]))).rejects.toThrow(/permission denied/);
+    await expect(en(db, compte, () => lignes("select public.paiements_a_verifier('saspay')"))).rejects.toThrow(/permission denied/);
+  }
 });
 
 test("Offres payantes (étape 8a) : paiement commencé par l'annonceur, confirmé par le serveur seulement ; remontée, 24 heures, reçu", async () => {

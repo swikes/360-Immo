@@ -4,7 +4,8 @@
  *     fait leur temps (lib/menage-documents.ts, même sans réglage des e-mails), relève les prix du mois s'il ne l'est
  *     pas encore (supabase/migrations/…_prix_marche.sql), efface les e-mails de plus de 6 mois
  *     (supabase/migrations/…_menage_emails.sql), fait les remontées automatiques et la fin du Premium
- *     (supabase/migrations/…_offres.sql), note son passage pour l'adresse de contrôle (app/api/sante,
+ *     (supabase/migrations/…_offres.sql), relit chez SasPay les paiements restés en attente (lib/saspay.ts), note son
+ *     passage pour l'adresse de contrôle (app/api/sante,
  *     supabase/migrations/…_surveillance.sql), prépare les alertes et les rappels de fin d'annonce, puis envoie la file ;
  *   POST par le site, juste après un message, une demande de visite ou une réponse : envoie ce qui attend.
  * N'importe qui peut déclencher un envoi : la base ne donne chaque e-mail qu'une fois, et seulement ceux qu'elle a
@@ -14,6 +15,8 @@ import { createClient } from "@supabase/supabase-js";
 import type { NotificationAEnvoyer } from "@/lib/emails";
 import { configEnvoi, envoyerParBrevo, viderFile } from "@/lib/envoi-notifications";
 import { menageDocuments, type DemandeASupprimer } from "@/lib/menage-documents";
+import { fournisseurRegle, rpcServeur } from "@/lib/paiements-serveur";
+import { releverPaiements } from "@/lib/saspay";
 import { ADRESSE_SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -66,12 +69,25 @@ async function tacheDuMatin(
   return data;
 }
 
+/** Paiements restés en attente, relus chez l'agrégateur (avant l'envoi des e-mails : les reçus partent avec) */
+async function relevePaiements() {
+  const fournisseur = fournisseurRegle(), rpc = rpcServeur();
+  if (fournisseur.nom !== "saspay" || !rpc) return;
+  try {
+    const { payes, echecs, erreurs } = await releverPaiements(fournisseur.saspay, rpc);
+    if (payes || echecs || erreurs) console.log(`Paiements relus : ${payes} payé(s), ${echecs} clos, ${erreurs} erreur(s).`);
+  } catch (e) {
+    console.error("Relevé des paiements :", e instanceof Error ? e.message : e);
+  }
+}
+
 async function traiter(quotidien: boolean): Promise<Response> {
   const documents = quotidien ? await menage() : undefined;
   if (quotidien) {
     await tacheDuMatin("relever_prix", "Prix du mois");
     await tacheDuMatin("effacer_vieux_emails", "Ménage des e-mails");
     await tacheDuMatin("taches_offres", "Offres (remontées automatiques, fin du Premium)");
+    await relevePaiements();
     await tacheDuMatin("noter_tache", "Passage de la tâche du matin", { nom: "matin" });
   }
   const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL };

@@ -11,9 +11,10 @@ export const DELAI_TACHE_DU_MATIN = 26 * 3_600_000;
 
 export type Bilan = { ok: boolean; problemes: string[]; tache_du_matin: string | null; emails: "réglés" | "pas encore réglés" };
 
-/** Bilan à partir de l'état de la base ; emailsRegles : réglages de Brevo présents dans Vercel */
-export function bilanSante(etat: EtatBase, emailsRegles: boolean, maintenant = Date.now()): Bilan {
-  const problemes: string[] = [];
+/** Bilan à partir de l'état de la base ; emailsRegles : réglages de Brevo présents dans Vercel ; paiements : ce qui manque
+ *  dans leurs réglages (lib/paiements-serveur.ts) */
+export function bilanSante(etat: EtatBase, emailsRegles: boolean, maintenant = Date.now(), paiements: string[] = []): Bilan {
+  const problemes: string[] = [...paiements];
   const passee = etat.tache_du_matin ? Date.parse(etat.tache_du_matin) : NaN;
   if (!(maintenant - passee <= DELAI_TACHE_DU_MATIN)) {
     problemes.push("La tâche du matin n'est pas passée depuis plus de 26 heures (Vercel → Settings → Cron Jobs).");

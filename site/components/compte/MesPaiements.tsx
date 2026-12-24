@@ -2,7 +2,8 @@
 
 /*
  * Mon Espace → Paiements (offres payantes, lib/offres.ts) : le résultat d'un paiement au retour de la page de
- * paiement (/mon-espace?section=paiements&paiement=…), ce qui est payé d'avance (remontées, jours Premium gardés)
+ * paiement (/mon-espace?section=paiements&paiement=…, revérifié auprès de l'agrégateur toutes les 4 secondes pendant
+ * une minute s'il est encore en attente), ce qui est payé d'avance (remontées, jours Premium gardés)
  * et l'historique des paiements (reçu de chacun envoyé par e-mail).
  */
 import Link from "next/link";
@@ -10,10 +11,13 @@ import { useCallback, useEffect, useState } from "react";
 import Icone from "@/components/Icone";
 import { messageErreur } from "@/lib/compte";
 import { dateComplete, formaterPrix } from "@/lib/format";
-import { STATUTS_PAIEMENT, mesOffres, monPaiement, type MesOffres, type Paiement } from "@/lib/offres";
+import { STATUTS_PAIEMENT, mesOffres, monPaiement, verifierPaiement, type MesOffres, type Paiement } from "@/lib/offres";
 import { relancerEmails } from "@/lib/relance-emails";
 import f from "./Formulaire.module.css";
 import s from "./MesPaiements.module.css";
+
+/** Au retour de la page de paiement : vérifications avant de laisser faire l'avis de l'agrégateur */
+const ESSAIS = 15, PAUSE = 4_000;
 
 export default function MesPaiements({ paiement }: { paiement: string | null }) {
   const [offres, setOffres] = useState<MesOffres | null>(null);
@@ -25,7 +29,7 @@ export default function MesPaiements({ paiement }: { paiement: string | null }) 
     setOffres(o);
     setRetour(p);
   };
-  const charger = () => lire().then(afficher, (e) => setErreur(messageErreur(e)));
+  const charger = () => (paiement ? verifierPaiement(paiement) : Promise.resolve()).then(lire).then(afficher, (e) => setErreur(messageErreur(e)));
   useEffect(() => {
     let actif = true;
     lire().then((x) => actif && afficher(x), (e) => actif && setErreur(messageErreur(e)));
@@ -33,6 +37,24 @@ export default function MesPaiements({ paiement }: { paiement: string | null }) 
       actif = false;
     };
   }, [lire]);
+  // Encore en attente au retour : le serveur le relit chez l'agrégateur jusqu'à sa réponse
+  const attente = retour?.statut === "en_attente" ? retour.id : null;
+  useEffect(() => {
+    if (!attente) return;
+    let actif = true, essais = 0, minuterie: ReturnType<typeof setTimeout>;
+    const verifier = async () => {
+      await verifierPaiement(attente);
+      const p = await monPaiement(attente).catch(() => null);
+      if (!actif) return;
+      if (p && p.statut !== "en_attente") lire().then((x) => actif && afficher(x), () => {});
+      else if (++essais < ESSAIS) minuterie = setTimeout(verifier, PAUSE);
+    };
+    void verifier();
+    return () => {
+      actif = false;
+      clearTimeout(minuterie);
+    };
+  }, [attente, lire]);
   // Paiement reçu : le reçu part tout de suite par e-mail
   useEffect(() => {
     if (retour?.statut === "payee") relancerEmails();

@@ -92,6 +92,7 @@ fond de carte, les pastilles des communes et la liste des prix restent affichée
 | Adresse du projet et **clé publique** (« publishable » ou « anon ») | Dans le site, visibles par tout le monde | **Aucun** : les règles de la base protègent les données |
 | **Clé secrète** (« secret » ou « service_role ») | Chez Supabase, et dans les réglages de Vercel (`SUPABASE_SECRET_KEY`) pour l'envoi des e-mails | **Tous les droits** sur la base |
 | **Clé de Brevo** (« API key ») | Chez Brevo, et dans les réglages de Vercel (`BREVO_API_KEY`) | Envoyer des e-mails en votre nom |
+| **Clé et secret de SasPay** | Chez SasPay, et dans les réglages de Vercel (`SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`) | Voir vos encaissements ; envoyer de l'argent si la clé n'est pas limitée à **PAYIN** ; fabriquer de faux avis (sans effet : chaque paiement est relu chez SasPay) |
 | **Mot de passe de la base** | Uniquement chez Supabase (et dans votre gestionnaire de mots de passe) | **Tous les droits** sur la base |
 
 - **Jamais** dans le code, ni par chat, e-mail ou capture d'écran.
@@ -445,24 +446,49 @@ est accepté grâce au SPF. Ne pas toucher au DMARC (un seul par domaine).
 
 ## Offres payantes des annonceurs (étapes 8a et 8b)
 
-Construites et testées, mais **pas encore visibles** sur le site : elles attendent l'agrégateur de paiement Mobile
-Money (Orange Money, MTN MoMo, Moov Money, Wave). Ce que les annonceurs pourront acheter, depuis Mon Espace → Mes
+Construites et testées, mais **pas encore visibles** sur le site : elles attendent les réglages de SasPay, l'agrégateur
+de paiement Mobile Money (Orange Money, MTN MoMo, Moov Money, Wave). Ce que les annonceurs pourront acheter, depuis Mon Espace → Mes
 annonces → **Faire voir mon annonce** : remonter une annonce (1 000 FCFA), un pack de 3 remontées (2 000 FCFA), le
 Premium 30 jours (5 000 FCFA), **Bien visité** (10 000 FCFA, ou 25 000 FCFA pour un terrain, une villa, un immeuble
 ou un bien hors d'Abidjan) ; et, pour les agences, depuis Mon Espace → **Abonnement agence** : 15 000, 35 000 ou
 75 000 FCFA par mois (jusqu'à 20, 60 ou 200 annonces en ligne ; autant de remontées incluses par mois ; 500 FCFA la
 remontée au-delà). Règles : document « Offre commerciale » et page `/offres` du site.
 
+**L'agrégateur est SasPay** (`app.saspay.me`, branché en décembre 2026). L'annonceur paie sur la page de SasPay : il y
+choisit Orange Money, MTN MoMo, Moov Money ou Wave et valide sur son téléphone. L'offre ne s'applique que lorsque le
+serveur du site a **relu le paiement chez SasPay** : au retour de l'annonceur, à l'avis automatique de SasPay
+(« webhook »), et chaque matin pour ce qui serait resté en attente.
+
 **Pour les ouvrir, dans l'ordre** :
 
-1. Choisir l'agrégateur (CinetPay, PayDunya, FedaPay…) et ouvrir le **compte marchand** (entreprise enregistrée,
-   RCCM : souvent quelques semaines).
+1. **Compte marchand** chez SasPay : inscription, dossier KYC (entreprise, RCCM, pièce d'identité), attendre la
+   validation par e-mail.
 2. Passer à **Vercel Pro** : l'offre gratuite de Vercel interdit l'usage commercial.
-3. Me dire quel agrégateur : je branche sa page de paiement et sa confirmation (le reste est prêt). Vous rangez
-   vous-même ses clés dans Vercel (**ne me les envoyez jamais**).
-4. Vercel → **Environment Variables** → `NEXT_PUBLIC_PAIEMENTS` = le nom de l'agrégateur (cocher **Production**),
-   puis **Redeploy** : les boutons, la page `/offres`, Mon Espace → **Paiements** et l'onglet **Paiements** de
-   l'Administration apparaissent.
+3. SasPay → **Paramètres → Frais** : activer **Autoriser le choix du mode de frais par l'API**. L'annonceur paie alors
+   exactement le prix affiché, les frais sont pris sur ce que vous recevez. Sans cela, SasPay applique votre réglage
+   par défaut : les frais peuvent s'ajouter au prix.
+4. SasPay → **Développeur** → créer une **clé API** : environnement **LIVE**, portée **PAYIN** (encaisser seulement :
+   même volée, elle ne peut pas envoyer d'argent). Elle commence par `sk_live_` et ne s'affiche qu'une fois.
+5. SasPay → **Webhooks** → ajouter l'adresse `https://www.360immo.ci/api/paiements/saspay`, avec les événements
+   `transaction.success`, `transaction.failed` et `transaction.cancelled`. Copier le **secret de signature** (affiché
+   une seule fois).
+6. **Vercel** → **Settings** → **Environment Variables** → **Add** (cocher **Production** seulement) :
+
+   | Nom | Type | Valeur |
+   |---|---|---|
+   | `SASPAY_API_KEY` | **Secret** | la clé `sk_live_…` |
+   | `SASPAY_WEBHOOK_SECRET` | **Secret** | le secret de signature du webhook |
+   | `NEXT_PUBLIC_PAIEMENTS` | **Config** | `saspay` |
+
+   Puis **Redeploy** : les boutons, la page `/offres`, Mon Espace → **Paiements** et l'onglet **Paiements** de
+   l'Administration apparaissent. **Ne m'envoyez jamais** ces clés.
+7. **Essais** : dans SasPay, envoyer l'événement de test du webhook (réponse attendue : 200) ; puis acheter une vraie
+   remontée (1 000 FCFA) avec votre téléphone : « Paiement reçu » dans Mon Espace, le paiement dans Administration →
+   Paiements, le reçu par e-mail. `https://www.360immo.ci/api/sante` doit rester à `"ok":true`.
+
+**Attention aux clés d'essai** (`sk_test_`) : chez SasPay, c'est l'adresse appelée qui décide, pas le nom de la clé ; une
+clé d'essai envoyée à l'adresse de production débite pour de vrai. Le site choisit donc l'adresse d'après la clé, et
+refuse les clés d'essai sur Vercel (un paiement d'essai y donnerait une vraie offre).
 
 Ne mettez **jamais** `NEXT_PUBLIC_PAIEMENTS` = `simulation` dans Vercel : c'est le paiement imité des tests
 automatiques (le site le refuse sur Vercel, sinon chacun aurait les offres gratuitement).
@@ -471,7 +497,7 @@ automatiques (le site le refuse sur Vercel, sinon chacun aurait les offres gratu
 
 - **Changer un prix** : Supabase → **Table Editor** → table **`offres`** → colonne `prix` (en FCFA) → **Save**. La
   page `/offres` suit dans les 10 minutes, les boutons tout de suite.
-- **Rembourser** : rendre l'argent depuis l'espace de l'agrégateur, puis Administration → **Paiements** → le
+- **Rembourser** : rendre l'argent à l'annonceur (Mobile Money, ou depuis SasPay), puis Administration → **Paiements** → le
   paiement → **Noter un remboursement…** avec le motif (ce qui reste de l'offre est retiré ; l'action va au journal).
 - Chaque matin, la tâche de 7 h fait les remontées automatiques (packs et abonnements), arrête les Premium terminés,
   garde les jours Premium d'une annonce arrivée à sa fin et prévient 3 jours avant la fin d'un Premium ou d'un mois
@@ -606,7 +632,10 @@ en secours (table `annonces`, colonnes `statut` et `motif_refus`), mais sans e-m
 | « La vérification anti-robot a échoué » à la connexion, pour tout le monde | Supabase → **Authentication** → **Attack Protection** ; Vercel → **Environment Variables** ; Cloudflare → **Turnstile** → le widget → **Hostnames** | D'abord désactiver **Captcha protection** dans Supabase (tout remarche aussitôt). Puis vérifier : `NEXT_PUBLIC_TURNSTILE_SITE_KEY` présente dans Vercel (et **Redeploy** fait) ; la Site Key et la Secret Key viennent du **même** widget ; l'adresse du site est dans ses Hostnames |
 | « La vérification anti-robot n'a pas abouti » | — | Le contrôle de Cloudflare n'a pas répondu (connexion lente, bloqueur de publicité) : cocher la case si elle s'affiche, sinon recharger la page. Si cela touche tout le monde : Cloudflare → **Turnstile** (le widget existe-t-il encore ?) |
 | Contact : « Votre message ne peut pas être envoyé pour l'instant » | Vercel → **Environment Variables** : `SUPABASE_SECRET_KEY` ; Vercel → **Logs** (lignes « Contact : » ou « Anti-robot : ») | Ajouter la clé si elle manque (Production et Preview), puis **Redeploy**. « Cloudflare injoignable » : panne passagère chez Cloudflare, réessayer plus tard |
-| Un annonceur a payé mais ne voit pas son offre | Administration → **Paiements** : le paiement, et la ligne « ce qui a été appliqué » | « créditée » ou « gardés » : l'offre n'a pas pu s'appliquer (annonce plus en ligne, déjà remontée dans les 24 heures) et l'attend dans Mon Espace → Paiements → « Payé d'avance ». Paiement absent ou « En attente » : vérifier chez l'agrégateur, puis m'envoyer la référence (PAY-…) |
+| Alerte « contrôle » : « Clé de SasPay absente ou mal copiée » ou « Secret des avis de SasPay absent » | Vercel → **Environment Variables** : `SASPAY_API_KEY` (commence par `sk_live_`), `SASPAY_WEBHOOK_SECRET` | Remettre la valeur (nouvelle clé ou nouveau secret dans SasPay s'ils sont perdus), puis **Redeploy**. Pour fermer les ventes en attendant : retirer `NEXT_PUBLIC_PAIEMENTS`, puis **Redeploy** |
+| « Le paiement ne peut pas commencer pour l'instant » | Vercel → **Logs**, lignes « Paiement : SasPay … » | `401` : clé refusée ou expirée, en créer une autre ; `403` : clé sans la portée **PAYIN**, ou compte SasPay suspendu ; `injoignable` ou `5xx` : panne de SasPay, attendre |
+| Un paiement reste « En attente » alors que l'argent est parti | SasPay → **Webhooks** → historique de livraison ; Vercel → **Logs**, lignes « SasPay » | Rien à faire en général : le relevé du matin le rattrape. « offre non donnée, à vérifier » : le montant reçu diffère du prix, envoyer la référence (PAY-…). Webhook en échec `403` : le secret de Vercel n'est plus celui de SasPay |
+| Un annonceur a payé mais ne voit pas son offre | Administration → **Paiements** : le paiement, et la ligne « ce qui a été appliqué » | « créditée » ou « gardés » : l'offre n'a pas pu s'appliquer (annonce plus en ligne, déjà remontée dans les 24 heures) et l'attend dans Mon Espace → Paiements → « Payé d'avance ». Paiement absent ou « En attente » : vérifier chez SasPay (la référence est dans la description), puis m'envoyer la référence (PAY-…) |
 | Code à 6 chiffres perdu (téléphone perdu ou changé, sans la clé notée) : Mon Espace et l'Administration restent bloqués sur « Code de votre application » | Supabase → **SQL Editor** | Coller `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@du-compte');` (avec la bonne adresse), **Run**. À la connexion suivante, Mon Espace s'ouvre sans code et l'Administration propose d'activer un nouveau code |
 | Mon Espace demande un « Code de votre application » | — | Normal pour un compte qui a activé la double authentification (l'équipe) : taper le code affiché pour 360Immo.ci par l'application du téléphone. Il est demandé une fois par connexion |
 | Après « mot de passe oublié » : la page **Nouveau mot de passe** demande un code à 6 chiffres | — | Normal pour un compte avec la double authentification : Supabase n'accepte le nouveau mot de passe qu'avec ce code |
