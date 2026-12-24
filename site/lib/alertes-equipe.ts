@@ -81,7 +81,9 @@ export function recevoirEquipe(equipe: Equipe | null) {
 }
 
 /** L'avis à l'écran a été fermé, ou la cloche ouverte */
-export const nouvellesVues = () => etat.nouvelles.length && publier({ nouvelles: [] });
+export const nouvellesVues = () => {
+  if (etat.nouvelles.length) publier({ nouvelles: [] });
+};
 
 export function useAlertesEquipe(): Etat {
   return useSyncExternalStore(

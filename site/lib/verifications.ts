@@ -189,6 +189,7 @@ export async function traiterVerification(
   const chemins = await rpc<string[]>("traiter_verification", {
     verification: d.id, decision, motif: motif?.trim() || null, numero: piece?.numero.trim() || null, expire_le: piece?.fin || null,
   });
+  relancerEmails(); // la personne est prévenue tout de suite
   const logos = decision === "refuser" ? d.fichiers.filter((f) => f.dossier === "logos") : [];
   await supprimer([...chemins.map((chemin) => ({ dossier: "documents" as const, chemin })), ...logos]);
 }

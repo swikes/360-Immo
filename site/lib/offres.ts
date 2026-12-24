@@ -10,6 +10,7 @@
  */
 import type { Annonce } from "./annonces";
 import type { SourceVue } from "./mesure";
+import { relancerEmails } from "./relance-emails";
 import { supabase } from "./supabase";
 
 /** Le paiement est-il ouvert sur ce site ? (sinon : rien n'est proposé) */
@@ -263,10 +264,12 @@ export async function biensVisites(): Promise<TableauBiensVisites> {
 export async function planifierVisite(visite: string, rendezVous: string, agent: string) {
   const { error } = await client().rpc("planifier_visite_agent", { visite, rendez_vous: rendezVous, agent });
   if (error) throw error;
+  relancerEmails(); // l'annonceur reçoit tout de suite la date de la visite
 }
 
 /** Résultat de la visite : badge « Bien visité » (papiers vus en original, photos de l'agent ajoutées) ou visite impossible */
 export async function noterVisite(visite: string, resultat: "visitee" | "impossible", papiers: string[], compteRendu: string) {
   const { error } = await client().rpc("noter_visite_agent", { visite, resultat, papiers, compte_rendu: compteRendu });
   if (error) throw error;
+  relancerEmails(); // et son résultat
 }

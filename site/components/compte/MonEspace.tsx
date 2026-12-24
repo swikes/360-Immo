@@ -34,6 +34,7 @@ import SuiviContacts from "./SuiviContacts";
 import Verification from "./Verification";
 import Visites from "./Visites";
 import { totalEquipe, useAlertesEquipe } from "@/lib/alertes-equipe";
+import { ecouterRubrique } from "@/lib/avis-compte";
 import { useFavoris } from "@/lib/favoris";
 import { dateComplete } from "@/lib/format";
 import { useCompteurs } from "@/lib/messages";
@@ -108,6 +109,15 @@ function Espace({ section: sectionInitiale, conversation = null, annonce = null,
       actif = false;
     };
   }, [id]);
+
+  // Mon Espace déjà ouvert : la cloche ouvre la rubrique d'une réponse de l'équipe, avec le profil à jour (agence, numéro…)
+  useEffect(() => ecouterRubrique((x) => {
+    const choisie = SECTIONS.find((y) => y === x);
+    if (!choisie || !id) return;
+    if (choisie === "profil") setProfil(null);
+    setSection(choisie);
+    lireProfil(id).then(setProfil, (e) => setErreurProfil(messageErreur(e)));
+  }), [id]);
 
   const sortir = async () => {
     deconnexion.current = true;

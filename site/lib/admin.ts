@@ -22,6 +22,13 @@ async function rpc<T>(fonction: string, parametres?: Record<string, unknown>): P
   return data as T;
 }
 
+/** Décision de l'équipe : la personne concernée est prévenue tout de suite par e-mail (sinon : l'envoi du matin) */
+async function decider<T>(fonction: string, parametres: Record<string, unknown>): Promise<T> {
+  const resultat = await rpc<T>(fonction, parametres);
+  relancerEmails();
+  return resultat;
+}
+
 // ══ Signaler une annonce (visiteurs, avec ou sans compte) ══
 
 export { MOTIFS_SIGNALEMENT, type MotifSignalement } from "./signalement";
@@ -139,15 +146,15 @@ export type Agence = {
 export const nomCompte = (c: Pick<Compte, "prenom" | "nom">) => [c.prenom, c.nom].filter(Boolean).join(" ") || "Sans nom";
 
 export const chercherComptes = (texte: string) => rpc<Compte[]>("admin_chercher_comptes", { texte: texte.trim() });
-export const suspendreCompte = (compte: string, motif: string) => rpc<void>("suspendre_compte", { compte, motif: motif.trim() });
-export const reactiverCompte = (compte: string) => rpc<void>("reactiver_compte", { compte });
+export const suspendreCompte = (compte: string, motif: string) => decider<void>("suspendre_compte", { compte, motif: motif.trim() });
+export const reactiverCompte = (compte: string) => decider<void>("reactiver_compte", { compte });
 export const equipe = () => rpc<Administrateur[]>("admin_equipe");
-export const changerAccesAdmin = (compte: string, donner: boolean) => rpc<void>("changer_acces_admin", { compte, donner });
+export const changerAccesAdmin = (compte: string, donner: boolean) => decider<void>("changer_acces_admin", { compte, donner });
 export const demandesAgence = () => rpc<DemandeAgence[]>("admin_demandes_agence");
 /** Nouvelle agence (nom choisi, ou celui de la demande), ou rattachement à une agence existante */
 export const validerAgence = (compte: string, choix: { nom?: string; agence?: string }) =>
-  rpc<string>("valider_agence", { compte, nom: choix.nom?.trim() || null, agence: choix.agence ?? null });
-export const refuserAgence = (compte: string, motif: string) => rpc<void>("refuser_agence", { compte, motif: motif.trim() });
+  decider<string>("valider_agence", { compte, nom: choix.nom?.trim() || null, agence: choix.agence ?? null });
+export const refuserAgence = (compte: string, motif: string) => decider<void>("refuser_agence", { compte, motif: motif.trim() });
 export const agencesAdmin = () => rpc<Agence[]>("admin_agences");
 export const modifierAgence = (agence: string, champs: { nom: string; telephone: string; email: string; verifiee: boolean }) =>
   rpc<void>("modifier_agence", { agence, nom: champs.nom.trim(), telephone: champs.telephone.trim() || null, email: champs.email.trim() || null, verifiee: champs.verifiee });
@@ -155,7 +162,7 @@ export const modifierAgence = (agence: string, champs: { nom: string; telephone:
 /** Numéros principaux partagés par plusieurs comptes (inscrits avant la règle, ou numéro pris par quelqu'un d'autre) */
 export const numerosPartages = () => rpc<{ numero: string; comptes: Compte[] }[]>("admin_numeros_partages");
 /** Retire le numéro d'un compte (réclamé par son vrai propriétaire) ; la personne reçoit le motif par e-mail */
-export const libererNumero = (compte: string, motif: string) => rpc<void>("liberer_numero", { compte, motif: motif.trim() });
+export const libererNumero = (compte: string, motif: string) => decider<void>("liberer_numero", { compte, motif: motif.trim() });
 
 export const tableauAdmin = () => rpc<Tableau>("admin_tableau");
 
@@ -208,6 +215,6 @@ export const annoncesSignalees = () => rpc<AnnonceSignalee[]>("admin_signalement
 export const journalAdmin = () => rpc<LigneJournal[]>("admin_journal", { nombre: 100 });
 /** doublon : refus ou retrait pour annonce en double, compté sur le compte (avertissement au 2e) */
 export const modererAnnonce = (annonce: string, decision: "publier" | "refuser" | "retirer", motif?: string, doublon = false) =>
-  rpc<void>("moderer_annonce", { annonce, decision, motif: motif?.trim() || null, doublon });
+  decider<void>("moderer_annonce", { annonce, decision, motif: motif?.trim() || null, doublon });
 export const traiterSignalements = (annonce: string, decision: "retirer" | "classer", motif?: string, doublon = false) =>
-  rpc<void>("traiter_signalements", { annonce, decision, motif: motif?.trim() || null, doublon });
+  decider<void>("traiter_signalements", { annonce, decision, motif: motif?.trim() || null, doublon });

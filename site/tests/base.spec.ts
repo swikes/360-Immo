@@ -64,14 +64,14 @@ test("Fonctions à pleins droits (security definer) : seules celles prévues son
     "valider_agence", "vitrine"];
   const comptes = ["admin_articles", "admin_audience", "admin_biens_visites", "afficher_numero", "admin_contacts", "admin_numeros_partages", "admin_pages", "admin_paiements", "admin_pieces_conservees", "annonces_semblables",
     "commencer_paiement", "compteurs", "consulter_pieces", "document_dans_une_demande",
-    "document_ouvert_a_l_equipe", "enregistrer_article", "enregistrer_page", "liberer_numero", "mes_annonces", "mes_conversations", "mes_offres", "mes_rappels", "mes_visites", "mon_paiement", "noter_visite_agent", "piece_a_conserver", "planifier_visite_agent",
+    "document_ouvert_a_l_equipe", "enregistrer_article", "enregistrer_page", "liberer_numero", "marquer_avis_vus", "mes_annonces", "mes_conversations", "mes_offres", "mes_rappels", "mes_visites", "mon_paiement", "noter_visite_agent", "piece_a_conserver", "planifier_visite_agent",
     "programmer_remontees", "publier_article", "publier_page", "rembourser_paiement", "renouveler_annonce", "repondre_contact", "repondre_visite", "statistiques_detaillees", "suivi_contacts", "supprimer_article", "traiter_contact", "traiter_rappel", "traiter_verification",
     "utiliser_jours_premium", "utiliser_remontee"];
   expect(await appelables("anon")).toEqual(publiques);
   expect(await appelables("authenticated")).toEqual([...publiques, ...comptes].sort());
   // jamais depuis le site : e-mails, journal, fiche d'un compte, envoi des e-mails et ménage du matin, formulaire Contact
   // (après le contrôle anti-robot du serveur, app/api/contact) : clé secrète
-  for (const interne of ["envoyer_contact", "contact_annonce", "prevenir_compte", "prevenir_equipe", "demandes_equipe", "noter_action_equipe", "fiche_compte", "notifications_a_envoyer", "documents_a_supprimer",
+  for (const interne of ["envoyer_contact", "contact_annonce", "prevenir_compte", "prevenir_equipe", "demandes_equipe", "avis_compte", "noter_action_equipe", "fiche_compte", "notifications_a_envoyer", "documents_a_supprimer",
     "semblables", "photos_ailleurs", "annonces_marche", "relever_prix", "effacer_vieux_emails", "noter_tache", "etat_surveillance",
     // offres payantes : seul le serveur du site confirme un paiement (après l'agrégateur) ; tâche du matin
     "paiement_a_payer", "confirmer_paiement", "echec_paiement", "appliquer_offre", "faire_remontee", "ajouter_premium",
@@ -2411,7 +2411,7 @@ test("Attaque de l'extérieur : un compte ne change que les champs prévus de se
 
   const profil = await modifiables("profils", pirate, pirate);
   expect(pas(["prenom", "nom", "telephone", "telephone2", "telephone_whatsapp", "telephone2_whatsapp", "telephone2_type",
-    "demande_agence", "emails_messages", "emails_visites", "emails_annonces", "modifie_le"])(profil)).toEqual([]);
+    "demande_agence", "emails_messages", "emails_visites", "emails_annonces", "avis_vus_le", "modifie_le"])(profil)).toEqual([]);
   expect(profil.essayees).toEqual(expect.arrayContaining(["role", "agence_id", "code_vitrine", "suspendu_le", "identite_verifiee_le", "cree_le"]));
 
   const ann = await modifiables("annonces", String(annonce.id), pirate);
@@ -3275,4 +3275,75 @@ test("Alertes de l'équipe : e-mail à chaque demande (annonce, documents, agenc
 
   await db.query("delete from public.profils where id = any($1)", [[second, suspendu]]);
   await db.query("update public.profils set role = 'admin' where id = any($1)", [autres]);
+});
+
+test("Cloche de l'annonceur : les réponses de l'équipe à son compte seulement, « vues » jusqu'où il a lu ; ni nom de l'équipe ni numéro de pièce", async () => {
+  type Avis = { genre: string; titre: string | null; detail: string | null; le: string; nouveau: boolean;
+    annonce: { id: string; en_ligne: boolean; a_corriger: boolean } | null };
+  const avis = async (compte: string) =>
+    (await en(db, compte, () => lignes<{ a: Avis[] }>("select public.compteurs() -> 'avis' as a")))[0].a;
+  const nouveaux = async (compte: string) => (await avis(compte)).filter((x) => x.nouveau).map((x) => x.genre);
+  const vus = (compte: string, jusqu: string) => en(db, compte, () => db.query("select public.marquer_avis_vus($1)", [jusqu]));
+  const equipe = (sql: string, valeurs: unknown[]) => en(db, admin, () => db.query(sql, valeurs));
+
+  const ines = await inscrire(db, { prenom: "Inès", nom: "Kouamé", telephone: "+225 07 64 28 19 53", agence: "Inès Immobilier" });
+  const voisin = await inscrire(db, { prenom: "Voisin", nom: "Curieux" });
+  expect(await avis(ines)).toEqual([]);
+  // un compte qui a coupé les e-mails sur ses annonces : pas d'e-mail, mais la cloche
+  await en(db, ines, () => db.query("update public.profils set emails_annonces = false where id = $1", [ines]));
+  await db.query("delete from public.notifications");
+  const villa = await en(db, ines, async () => creerAnnonce(db, await annonceType(db, { titre: "Avis villa", statut: "en_attente" })));
+  expect(await avis(ines)).toEqual([]); // envoyée : rien tant que l'équipe n'a pas répondu
+  await equipe("select public.moderer_annonce($1, 'refuser', 'Ajoutez une photo de la façade.')", [villa.id]);
+  expect(await lignes("select 1 from public.notifications where modele = 'moderation'")).toEqual([]);
+  expect(await avis(ines)).toMatchObject([{ genre: "annonce_refusee", titre: "Avis villa", detail: "Ajoutez une photo de la façade.",
+    nouveau: true, annonce: { id: villa.id, en_ligne: false, a_corriger: true } }]);
+  expect(await avis(voisin)).toEqual([]);
+
+  // Corrigée, puis publiée : la nouvelle réponse d'abord ; l'ancienne ne propose plus de corriger
+  await en(db, ines, () => db.query("update public.annonces set statut = 'en_attente' where id = $1", [villa.id]));
+  await equipe("select public.moderer_annonce($1, 'publier')", [villa.id]);
+  let liste = await avis(ines);
+  expect(liste.map((x) => [x.genre, x.nouveau, x.annonce?.en_ligne, x.annonce?.a_corriger])).toEqual([
+    ["annonce_publiee", true, true, false], ["annonce_refusee", true, true, false]]);
+  // Vu jusqu'à la première seulement, puis jusqu'à la dernière ; une date à venir ne cache pas les prochaines
+  await vus(voisin, liste[0].le);
+  await vus(ines, liste[1].le);
+  expect(await nouveaux(ines)).toEqual(["annonce_publiee"]);
+  await vus(ines, "2099-01-01T00:00:00Z");
+  expect(await nouveaux(ines)).toEqual([]);
+  // jamais en arrière
+  await vus(ines, liste[1].le);
+  expect(await nouveaux(ines)).toEqual([]);
+
+  // Compte agence, pièce d'identité (son numéro reste au journal de l'équipe), numéro retiré, retrait
+  await equipe("select public.valider_agence($1)", [ines]);
+  await db.query("insert into public.verifications (profil_id, type, type_piece, fichiers) values ($1, 'identite', 'cni', '[]')", [ines]);
+  const [piece] = await lignes<{ id: string }>("select id from public.verifications where profil_id = $1", [ines]);
+  await equipe("select public.traiter_verification($1, 'valider', null, 'CI998877665', (current_date + 900))", [piece.id]);
+  await equipe("select public.liberer_numero($1, 'Réclamé par son propriétaire.')", [ines]);
+  await equipe("select public.moderer_annonce($1, 'retirer', 'Bien déjà loué.')", [villa.id]);
+  liste = await avis(ines);
+  expect(liste.filter((x) => x.nouveau).map((x) => [x.genre, x.titre, x.detail])).toEqual([
+    ["annonce_retiree", "Avis villa", "Bien déjà loué."],
+    ["numero_libere", null, "+225 07 64 28 19 53 : Réclamé par son propriétaire."],
+    ["verification_validee", "Votre identité", null],
+    ["agence_validee", null, "Inès Immobilier"],
+  ]);
+  const brut = JSON.stringify(liste);
+  expect(brut).not.toContain("CI998877665");
+  expect(brut).not.toContain(admin);
+
+  // Suspension : une seule réponse, pas une par annonce ; au plus 10 en tout ; plus de 90 jours : oubliées
+  await en(db, voisin, async () => creerAnnonce(db, await annonceType(db, { titre: "Avis du voisin", statut: "en_attente" })));
+  await equipe("select public.suspendre_compte($1, 'Annonces trompeuses.')", [voisin]);
+  expect((await avis(voisin)).map((x) => [x.genre, x.detail])).toEqual([["compte_suspendu", "Annonces trompeuses."]]);
+  await db.query(`insert into public.moderations (reference, titre, decision, auteur_id, cree_le)
+    select 'IMM-X', 'Ancienne ' || n, 'publiee', $1, now() - interval '1 day' * n from generate_series(80, 100) n`, [voisin]);
+  expect(await avis(voisin)).toHaveLength(10);
+  await db.query("delete from public.moderations where auteur_id = $1 and cree_le > now() - interval '90 days'", [voisin]);
+  expect(await avis(voisin)).toHaveLength(1);
+
+  await db.query("delete from public.moderations where reference = 'IMM-X'");
+  await db.query("delete from public.profils where id = any($1)", [[ines, voisin]]);
 });

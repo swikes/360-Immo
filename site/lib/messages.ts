@@ -7,6 +7,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { equipeSuivie, recevoirEquipe, type Equipe } from "./alertes-equipe";
+import { recevoirAvis, type Avis } from "./avis-compte";
 import { useCompte } from "./compte";
 import { relancerEmails } from "./relance-emails";
 import { supabase } from "./supabase";
@@ -85,10 +86,11 @@ async function relire() {
   if (!sb || !compte) return;
   const { data, error } = await sb.rpc("compteurs");
   if (error || compte !== compteSuivi) return;
-  const { equipe, ...reste } = data as Partial<Compteurs> & { equipe?: Equipe | null };
+  const { equipe, avis, ...reste } = data as Partial<Compteurs> & { equipe?: Equipe | null; avis?: Avis[] };
   compteurs = { ...ZERO, ...reste };
   abonnes.forEach((f) => f());
   recevoirEquipe(equipe ?? null); // la cloche de l'équipe
+  recevoirAvis(avis ?? []); // celle de l'annonceur
 }
 
 /** À appeler après avoir lu ou envoyé des messages, ou répondu à une demande de visite */
@@ -124,6 +126,7 @@ export function useSuiviCompteurs(): Compteurs {
     compteurs = ZERO;
     abonnes.forEach((f) => f());
     recevoirEquipe(null);
+    recevoirAvis(null);
     if (!id) return;
     let fini = false, minuterie = 0;
     const visible = () => document.visibilityState === "visible";

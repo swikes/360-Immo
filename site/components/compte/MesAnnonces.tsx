@@ -20,6 +20,7 @@ import {
   supprimerAnnonce, urlVignette, type Annonce,
 } from "@/lib/annonces";
 import { lienAnnonce, lienVitrine, type Vitrine } from "@/lib/annonces-en-ligne";
+import { ecouterAvis } from "@/lib/avis-compte";
 import { messageErreur } from "@/lib/compte";
 import { dateComplete } from "@/lib/format";
 import { PAIEMENTS_OUVERTS, mesOffres, premiumActif, programmerRemontees, visiteEnCours, type MesOffres } from "@/lib/offres";
@@ -51,6 +52,7 @@ export default function MesAnnonces({ auteur, codeVitrine, statistiques }: {
   );
   useEffect(() => {
     charger();
+    return ecouterAvis(charger); // l'équipe vient de répondre : l'état de l'annonce change sous les yeux
   }, [charger]);
 
   const agir = async (a: Annonce, action: () => Promise<unknown>, reussite: string) => {

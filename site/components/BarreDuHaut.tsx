@@ -5,8 +5,8 @@
  * « Mon espace » mène à la connexion ; une fois connecté, il affiche les initiales de la personne et mène à
  * Mon Espace (sur téléphone : les initiales seules, dans la barre). Le menu ☰ affiche le nom, « Ma vitrine » et
  * « Se déconnecter ».
- * Compte de l'équipe (code saisi) : la cloche des demandes à traiter (components/admin/AlertesEquipe.tsx), chargée
- * seulement pour lui.
+ * Cloche, chargée seulement pour les comptes concernés : les demandes à traiter pour l'équipe, une fois le code saisi
+ * (components/admin/AlertesEquipe.tsx) ; pour les autres, les réponses de l'équipe (components/compte/AvisCompte.tsx).
  * Sur téléphone et tablette, les liens passent dans le panneau ☰ qui glisse depuis la gauche.
  */
 import dynamic from "next/dynamic";
@@ -14,6 +14,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useAlertesEquipe } from "@/lib/alertes-equipe";
+import { useAvisCompte } from "@/lib/avis-compte";
 import { PAGE_MOT_DE_PASSE, finirLienMotDePasse, initiales, prenomDe, seDeconnecter, useCompte } from "@/lib/compte";
 import { useSuiviCompteurs } from "@/lib/messages";
 import { MENU_SITE, estActif, type LienMenu } from "@/lib/menu";
@@ -22,6 +23,7 @@ import Logo from "./Logo";
 import s from "./BarreDuHaut.module.css";
 
 const AlertesEquipe = dynamic(() => import("./admin/AlertesEquipe"), { ssr: false });
+const AvisCompte = dynamic(() => import("./compte/AvisCompte"), { ssr: false });
 
 export default function BarreDuHaut() {
   // Le choix Acheter / Louer (?tx=…) n'est connu qu'une fois la page ouverte : en attendant,
@@ -57,6 +59,7 @@ function Barre({ tx }: { tx: string | null }) {
   }, [recuperation, chemin]);
   const { messages: nonLus, visites, rappels } = useSuiviCompteurs();
   const equipe = useAlertesEquipe().equipe !== null;
+  const avis = useAvisCompte().avis.length > 0;
   const textesNonLus = connecte
     ? (nonLus > 0 ? `, ${nonLus} message${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}` : "") +
       (visites > 0 ? `, ${visites} visite${visites > 1 ? "s" : ""} à traiter` : "") +
@@ -117,7 +120,7 @@ function Barre({ tx }: { tx: string | null }) {
 
   return (
     <>
-      <nav className={[s.barre, connecte && s.barreConnecte, equipe && s.barreEquipe].filter(Boolean).join(" ")} aria-label="Menu principal">
+      <nav className={[s.barre, connecte && s.barreConnecte, (equipe || avis) && s.barreCloche].filter(Boolean).join(" ")} aria-label="Menu principal">
         <button
           ref={bouton}
           type="button"
@@ -140,7 +143,7 @@ function Barre({ tx }: { tx: string | null }) {
           ))}
         </ul>
         <div className={s.boutons}>
-          {equipe && <AlertesEquipe />}
+          {equipe ? <AlertesEquipe /> : avis && <AvisCompte />}
           <Link
             href={espace}
             className={`${s.btnContour} ${s.monEspace} ${connecte ? s.connecte : ""}`}
