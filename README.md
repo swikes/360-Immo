@@ -57,7 +57,7 @@ téléphone**, et vérifiées :
   formulaires »** résume tout : GitHub refuse la fusion tant qu'elle n'est pas verte (règle « Test before merge » ; ne
   pas renommer cette ligne dans `.github/workflows/tests.yml`).
 - Seul l'utile est joué (`.github/tri-essais.sh`) : rien pour un guide (`.md`), une vidéo ou une méthode ; les tests du
-  site, sur 3 machines, quand `site/` change ; tout quand l'ancienne maquette ou un réglage change. « Skipped » : rien
+  site, sur 3 machines (environ 4 minutes), quand `site/` change ; tout quand l'ancienne maquette ou un réglage change. « Skipped » : rien
   à vérifier. Tout rejouer : onglet **Actions** → « Tests automatiques » → **Run workflow**.
 - Détail : onglet **Actions** → dernier passage de « Tests automatiques ». En bas de la page, les **rapports**
   (`rapport-tests`, et `rapport-nouveau-site-1` à `-3`) se téléchargent ; ils contiennent, pour chaque échec, une
