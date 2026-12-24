@@ -472,9 +472,11 @@ serveur du site a **relu le paiement chez SasPay** : au retour de l'annonceur, �
    demander 1 000 FCFA, pas plus.
 4. SasPay → **Développeur** → créer une **clé API** : environnement **LIVE**, portée **PAYIN** (encaisser seulement :
    même volée, elle ne peut pas envoyer d'argent). Elle commence par `sk_live_` et ne s'affiche qu'une fois.
-5. SasPay → **Webhooks** → ajouter l'adresse `https://www.360immo.ci/api/paiements/saspay`, avec les événements
-   `transaction.success`, `transaction.failed` et `transaction.cancelled`. Copier le **secret de signature** (affiché
-   une seule fois).
+5. SasPay → **Webhooks** → **Ajouter un endpoint** : adresse `https://www.360immo.ci/api/paiements/saspay`, secret de
+   signature laissé **vide** (SasPay en crée un, affiché une seule fois : le copier tout de suite). SasPay appelle
+   l'adresse avant de l'enregistrer : « ne répond pas correctement » veut dire que le site est en panne ou que
+   l'adresse est mal copiée ; ouverte dans un navigateur, elle doit afficher « Adresse des avis de SasPay ». Abonner
+   ensuite ce webhook aux événements `transaction.success`, `transaction.failed` et `transaction.cancelled`.
 6. **Vercel** → **Settings** → **Environment Variables** → **Add** (cocher **Production** seulement) :
 
    | Nom | Type | Valeur |

@@ -195,6 +195,8 @@ export async function releverPaiements(r: ReglagesSasPay, rpc: Rpc) {
   return mettreAJourTous(r, liste, rpc, () => false);
 }
 
+const AVIS_UTILES = ["transaction.success", "transaction.failed", "transaction.cancelled"];
+
 /**
  * L'avis vient-il bien de SasPay ? Âge de 5 minutes au plus, puis signature (HMAC SHA-256 de « horodatage.corps »)
  * calculée sur le corps brut reçu, comparée en temps constant.
@@ -207,7 +209,25 @@ export function avisAuthentique(brut: string, signature: string | null, horodata
   return attendue.length === recue.length && timingSafeEqual(attendue, recue);
 }
 
-const AVIS_UTILES = ["transaction.success", "transaction.failed", "transaction.cancelled"];
+/**
+ * Que faire d'un appel reçu à l'adresse des avis ?
+ *   traiter     signé par SasPay ;
+ *   ignorer     (répondre 200, sans rien faire) un simple contrôle de l'adresse : SasPay la vérifie avant de
+ *               l'enregistrer, donc avant que son secret puisse être réglé ici ;
+ *   plus_tard   un avis de paiement alors que le secret n'est pas encore réglé : SasPay le renverra ;
+ *   refuser     un avis de paiement sans signature, ou n'importe quel avis mal signé (secret différent).
+ */
+export function accueilAvis(brut: string, signature: string | null, horodatage: string | null, secret: string | undefined, maintenant = Date.now()): "traiter" | "ignorer" | "plus_tard" | "refuser" {
+  if (secret && avisAuthentique(brut, signature, horodatage, secret, maintenant)) return "traiter";
+  let paiement = false;
+  try {
+    paiement = AVIS_UTILES.includes(String((JSON.parse(brut) as { event?: unknown } | null)?.event));
+  } catch {
+    // corps vide ou illisible : un contrôle
+  }
+  if (!secret) return paiement ? "plus_tard" : "ignorer";
+  return paiement || signature ? "refuser" : "ignorer";
+}
 
 /**
  * Un avis de SasPay (signature déjà vérifiée). Il dit seulement qu'une transaction a changé, sans dire pour quel achat :
