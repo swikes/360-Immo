@@ -26,12 +26,15 @@ depuis Abidjan, et un trajet très court entre les deux.
 
 Trois choses démarrent en même temps, **chacune de son côté** :
 
-1. **GitHub** lance les tests automatiques (5 à 10 minutes) : ✅ ou ❌ à côté du commit.
+1. **GitHub** lance les tests automatiques (environ 4 minutes, selon la machine ; aucun si seuls des guides ou des
+   vidéos ont changé) : ✅ ou ❌ à côté du commit.
 2. **Vercel** reconstruit le site et le met en ligne (1 à 2 minutes). S'il échoue, **l'ancienne version reste en
    ligne** : le site ne tombe pas.
 3. **Supabase** applique les nouvelles modifications de la base (les fichiers de `supabase/migrations`).
 
 > ⚠️ Vercel et Supabase **n'attendent pas** le résultat des tests. **Ne fusionnez que si les tests sont verts ✅.**
+> Depuis décembre 2026, GitHub refuse la fusion tant que la ligne « Pages, boutons et formulaires », qui résume tous
+> les tests (site compris), n'est pas verte.
 
 Sur chaque pull request, Vercel publie aussi une **adresse d'aperçu** pour essayer les changements avant de
 fusionner. Attention : une fois Supabase relié à Vercel, les aperçus utilisent **la même base que le site en
@@ -623,7 +626,7 @@ en secours (table `annonces`, colonnes `statut` et `motif_refus`), mais sans e-m
 
 | Ce que vous voyez | Où regarder | Quoi faire |
 |---|---|---|
-| Une croix rouge ❌ à côté d'un commit ou d'une pull request | GitHub → onglet **Actions** → la ligne en rouge ; en bas de la page, le rapport (`rapport-nouveau-site` ou `rapport-tests`) | **Ne pas fusionner.** Envoyer une capture ou le rapport |
+| Une croix rouge ❌ à côté d'un commit ou d'une pull request | GitHub → onglet **Actions** → la ligne en rouge ; en bas de la page, le rapport de la partie en échec (`rapport-nouveau-site-1` à `-3`, ou `rapport-tests`) | **Ne pas fusionner.** Envoyer une capture ou le rapport |
 | Le site ne s'est pas mis à jour après une fusion | Vercel → projet `360-immo` → **Deployments** → la dernière ligne (« Error ») → **Build Logs** | Envoyer les dernières lignes en rouge. L'ancienne version reste en ligne |
 | Connexion impossible sur `www.360immo.ci`, ou le lien « mot de passe oublié » mène à une erreur | Cloudflare → **Turnstile** → le widget → **Hostnames** ; Supabase → **Authentication** → **URL Configuration** | Ajouter `www.360immo.ci` et `360immo.ci` dans les Hostnames de Cloudflare, et `https://www.360immo.ci/**` dans les **Redirect URLs** de Supabase (voir [Nom de domaine et e-mails](#nom-de-domaine-et-e-mails-360immoci)) |
 | `www.360immo.ci` ne s'ouvre plus (« Ce site est inaccessible », erreur DNS) | Vercel → projet `360-immo` → **Settings** → **Domains** : **Valid Configuration** ? ; Afriregister → espace client : nom de domaine échu ? serveurs de noms ? | Nom de domaine échu : le renouveler chez Afriregister (échéance le 16/11 de chaque année). Serveurs de noms changés : remettre `ns1.vercel-dns.com` et `ns2.vercel-dns.com`. Sinon, envoyer une capture de la page **Domains** de Vercel. Si la panne dure, le retour en arrière remet le site sur `360-immo.vercel.app` (voir [Nom de domaine et e-mails](#nom-de-domaine-et-e-mails-360immoci)) |
