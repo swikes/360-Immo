@@ -414,8 +414,10 @@ par commune et les articles du blog.
 - dans Vercel, vérifier que `EMAIL_EXPEDITEUR` vaut `contact@360immo.ci`, sinon le corriger puis **Redeploy** ;
   essai : depuis un second compte, envoyez un message à l'une de vos annonces ; l'e-mail reçu vient de
   `contact@360immo.ci` ;
-- Administration → **Pages du site** → **Mentions légales** : remplacer « [à compléter : adresse définitive du
-  site…] » par `https://www.360immo.ci` ;
+- **pages légales** (l'inscription demande de les accepter) : Administration → **Pages du site** → **Mentions
+  légales** → remplacer les 3 « [à compléter] » (vos nom et prénoms, adresse, téléphone : ils seront publics), puis
+  publier **Mentions légales**, **CGU**, **Confidentialité** et **Cookies**. Le site est édité en votre nom propre
+  tant que l'entreprise n'existe pas ; ensuite, y mettre son nom, son siège et son RCCM ;
 - les liens du site dans vos profils (Facebook, WhatsApp Business, cartes de visite) ;
 - la signature DKIM de MTN pour la boîte `contact@360immo.ci` (voir ci-dessous).
 
