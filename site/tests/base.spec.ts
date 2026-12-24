@@ -2012,9 +2012,23 @@ test("Pages du site : écrites par l'équipe, publiées seulement sans « [à co
   const toutes = (await en(db, admin, () => lignes<{ p: Page[] }>("select public.admin_pages() as p")))[0].p;
   expect(toutes.map((x) => x.slug)).toEqual(["a-propos", "aide", "devenir-partenaire", "mentions-legales", "cgu", "confidentialite", "cookies"]);
   expect(toutes.every((x) => x.statut === "brouillon")).toBe(true);
-  // premières versions (…_pages_premieres_versions.sql) : notes pour le juriste ; « [à compléter] » dans 4 d'entre elles
-  expect(toutes.every((x) => x.contenu.length > 500 && x.notes?.startsWith("Première version, à relire"))).toBe(true);
-  expect(toutes.filter((x) => x.a_completer).map((x) => x.slug)).toEqual(["a-propos", "mentions-legales", "cgu", "confidentialite"]);
+  // premières versions (…_pages_premieres_versions.sql), puis pages légales en nom propre : notes pour le juriste ;
+  // il reste à compléter l'à-propos et, dans les mentions légales, les 3 informations de l'éditeur
+  expect(toutes.every((x) => x.contenu.length > 500 && /^(Première version, à relire|Version « personne physique »)/.test(x.notes ?? ""))).toBe(true);
+  expect(toutes.filter((x) => x.a_completer).map((x) => x.slug)).toEqual(["a-propos", "mentions-legales"]);
+  const texte = (slug: string) => toutes.find((x) => x.slug === slug)!;
+  expect(texte("mentions-legales").contenu.match(/\[à compléter[^\]]*\]/g)).toEqual(["[à compléter : vos nom et prénoms]",
+    "[à compléter : adresse complète (ville, commune, quartier, rue ou repère)]", "[à compléter : numéro de téléphone]"]);
+  expect(texte("mentions-legales").contenu).toContain("Supabase Pte. Ltd., 65 Chulia Street");
+  expect(texte("mentions-legales").contenu).toContain("Brevo, 9-17 rue Salneuve");
+  expect(texte("cgu").contenu).toContain("édité par la personne indiquée dans les [mentions légales](/mentions-legales)");
+  expect(texte("cgu").notes).not.toContain("à compléter");
+  for (const mot of ["dont le nom et l'adresse figurent dans les [mentions légales]", "### Vos achats", "Cloudflare (contrôle anti-robot", "SasPay (paiement Mobile Money",
+    "peuvent traiter certaines données techniques dans d'autres pays"]) expect(texte("confidentialite").contenu).toContain(mot);
+  expect(texte("confidentialite").notes).toContain("- ARTCI : la déclaration et la demande de transfert");
+  expect(texte("cookies").contenu).toContain("Turnstile");
+  // aucune formalité annoncée avant d'être obtenue, et plus aucune société
+  for (const p of toutes.filter((x) => ["mentions-legales", "cgu", "confidentialite"].includes(x.slug))) expect(p.contenu).not.toMatch(/fait l'objet de|nom de la société|Déclaration auprès/);
   expect(await publiees()).toEqual([]);
   expect(await publique("cgu")).toBeNull();
   await expect(enregistrer(redacteur, { slug: "inconnue", titre: "Une page" })).rejects.toThrow(/Page introuvable/);
