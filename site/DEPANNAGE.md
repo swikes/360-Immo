@@ -468,11 +468,11 @@ serveur du site a **relu le paiement chez SasPay** : au retour de l'annonceur, �
    validation par e-mail.
 2. Passer à **Vercel Pro** : l'offre gratuite de Vercel interdit l'usage commercial.
 3. **360Immo.ci paie les frais** (décidé en décembre 2026) : l'annonceur paie exactement le prix affiché, et les frais de
-   SasPay sont pris sur ce que vous recevez. SasPay → **Paramètres → Frais** : choisir par défaut les frais **déduits**
-   du montant reçu (« DEDUCTED »), et activer **Autoriser le choix du mode de frais par l'API**. Le site le demande aussi
-   à chaque paiement, mais sans cette autorisation SasPay ignore sa demande **sans prévenir** : si le réglage par défaut
-   est « ADD_ON », les frais s'ajoutent au prix. À vérifier au premier achat (étape 7) : la page de SasPay doit
-   demander 1 000 FCFA, pas plus.
+   SasPay sont pris sur ce que vous recevez. SasPay → **Paramètres** → **Réglages des frais** : **Encaissements (payin)** =
+   **Déduits**. C'est ce réglage qui compte. **Override client par transaction** (nommé « Autoriser le choix du mode de
+   frais par l'API » dans leur documentation) peut rester **éteint** : le site demande déjà des frais déduits.
+   **Retraits (payout)** ne concerne que vos propres retraits, pas les annonceurs. À vérifier au premier achat
+   (étape 7) : la page de SasPay doit demander 1 000 FCFA, pas plus.
 4. SasPay → **Développeur** → créer une **clé API** : environnement **LIVE**, portée **PAYIN** (encaisser seulement :
    même volée, elle ne peut pas envoyer d'argent). Elle commence par `sk_live_` et ne s'affiche qu'une fois.
 5. SasPay → **Webhooks** → **Ajouter un endpoint** : adresse `https://www.360immo.ci/api/paiements/saspay`, secret de
