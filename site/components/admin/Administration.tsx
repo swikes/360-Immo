@@ -18,14 +18,16 @@
  *   Paiements         offres payantes (si le paiement est ouvert) : encaissé, paiements, remboursements notés (Paiements.tsx)
  *   Biens visités     visites « Bien visité » payées : rendez-vous, photos de l'agent, badge (BiensVisites.tsx)
  *   Journal           les dernières décisions et actions de l'équipe
- * L'onglet ouvert peut venir de l'adresse (/admin?section=contact : lien des e-mails de l'équipe).
+ * L'onglet ouvert peut venir de l'adresse (/admin?section=contact : lien des e-mails de l'équipe), ou de la cloche de la
+ * barre du haut (AlertesEquipe.tsx) ; les nombres des onglets suivent la cloche, sans recharger la page.
  * Sans compte : connexion, puis retour ici. Un autre compte voit « Espace réservé à l'équipe ».
  * La base vérifie elle-même chaque action (supabase/migrations/…_moderation.sql).
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Icone, { type NomIcone } from "@/components/Icone";
+import { ecouterSection, useAlertesEquipe } from "@/lib/alertes-equipe";
 import { DECISIONS, journalAdmin, tableauAdmin, type LigneJournal, type Tableau } from "@/lib/admin";
 import { lireProfil, messageErreur, useCompte } from "@/lib/compte";
 import { formaterPrix } from "@/lib/format";
@@ -51,10 +53,11 @@ const SECTIONS = ["tableau", "audience", "verifier", "signalements", "documents"
   "paiements", "biens_visites", "journal"] as const;
 type Section = (typeof SECTIONS)[number];
 
+const sectionConnue = (x: string | null) => SECTIONS.find((y) => y === x);
+
 /** Onglet demandé dans l'adresse (?section=…), sinon « À vérifier » ; l'espace ne s'affiche que dans le navigateur */
 function sectionDeDepart(): Section {
-  const x = new URLSearchParams(window.location.search).get("section");
-  return SECTIONS.find((y) => y === x) ?? "verifier";
+  return sectionConnue(new URLSearchParams(window.location.search).get("section")) ?? "verifier";
 }
 
 export default function Administration() {
@@ -113,13 +116,28 @@ function Espace() {
     }, (e) => setErreur(messageErreur(e)));
     rafraichirNonLus();
   }, []);
+  // Les nombres des onglets : à l'ouverture, puis à chaque demande arrivée ou traitée (relevé de la cloche)
+  const { equipe } = useAlertesEquipe();
+  const attente = JSON.stringify(equipe);
   useEffect(() => {
     let actif = true;
     tableauAdmin().then((t) => actif && setTableau(t), (e) => actif && setErreur(messageErreur(e)));
     return () => {
       actif = false;
     };
-  }, []);
+  }, [attente]);
+
+  // Le code vient peut-être d'être saisi : la cloche apparaît tout de suite
+  useEffect(() => rafraichirNonLus(), []);
+
+  // La cloche ouvre un onglet, et relit sa liste s'il est déjà ouvert
+  const [lecture, setLecture] = useState(0);
+  useEffect(() => ecouterSection((x) => {
+    const demandee = sectionConnue(x);
+    if (!demandee) return;
+    setSection(demandee);
+    setLecture((n) => n + 1);
+  }), []);
 
   const onglet = (x: Section, texte: string, icone: NomIcone, nombre?: number) => (
     <button type="button" className={`${s.onglet} ${section === x ? s.ongletActif : ""}`} aria-current={section === x ? "page" : undefined}
@@ -154,6 +172,7 @@ function Espace() {
           {onglet("journal", "Journal", "horloge")}
         </nav>
         {erreur && <p className={s.erreur} role="alert">{erreur}</p>}
+        <Fragment key={lecture}>
         {section === "tableau" && (tableau ? <TableauDeBord t={tableau} aller={setSection} /> : <p className={s.attente}>Chargement…</p>)}
         {section === "verifier" && <AVerifier relire={relire} />}
         {section === "signalements" && <Signalements relire={relire} />}
@@ -168,6 +187,7 @@ function Espace() {
         {section === "paiements" && <Paiements />}
         {section === "biens_visites" && <BiensVisites relire={relire} />}
         {section === "journal" && <Journal />}
+        </Fragment>
       </div>
     </div>
   );

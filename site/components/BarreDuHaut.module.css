@@ -89,6 +89,12 @@
   .barreConnecte .logo .symbole { display: block; height: 32px; }
 }
 
+/* Équipe : la cloche prend la place du nom sur téléphone (l'épingle seule) */
+@media (max-width: 480px) {
+  .barreEquipe .logo img { display: none; }
+  .barreEquipe .logo .symbole { display: block; height: 32px; }
+}
+
 /* ── Menu ☰ : panneau qui glisse depuis la gauche ── */
 .panneau {
   position: fixed; top: 0; left: 0; bottom: 0; z-index: 1001;

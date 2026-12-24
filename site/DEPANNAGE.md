@@ -537,7 +537,7 @@ de l'agent : il peut alors redemander une visite.
 
 Une annonce envoyée depuis le site attend la vérification de l'équipe 360Immo.ci (« En vérification » dans Mon
 Espace → Mes annonces). L'équipe la vérifie dans l'espace **Administration** : `https://www.360immo.ci/admin`
-(ou Mon Espace → **Administration**, avec le nombre d'annonces à traiter).
+(ou Mon Espace → **Administration**, avec le nombre de demandes à traiter).
 
 **Le tout premier administrateur (une seule fois, dans Supabase)** — il faut déjà être administrateur pour donner ce
 droit depuis le site. Créez d'abord votre compte sur le site, puis :
@@ -552,6 +552,18 @@ droit depuis le site. Créez d'abord votre compte sur le site, puis :
 d'abord son compte ; cherchez-la par son e-mail ou son nom → **Donner l'accès administrateur** → **Oui, confirmer**.
 Elle reçoit un e-mail. Pour retirer l'accès : même onglet, **Retirer l'accès**. Personne ne peut changer son propre
 accès : l'équipe n'est donc jamais sans administrateur.
+
+**Être prévenu dès qu'une demande arrive** (annonce à vérifier, documents, compte agence, annonce signalée, message du
+formulaire Contact, visite « Bien visité » payée) :
+
+- **La cloche**, en haut de toutes les pages du site, seulement pour l'équipe et une fois le code du téléphone donné :
+  le nombre de demandes à traiter, tenu à jour tout seul (toutes les 10 secondes ; jusqu'à une minute si l'onglet est caché). À chaque
+  nouvelle demande : un avis à l'écran avec **Voir**, et un son. Touchez la cloche pour voir ce qui attend et les 10
+  dernières demandes. Le son se coupe dans la cloche (**Jouer un son à chaque nouvelle demande**) ; le navigateur ne
+  l'autorise qu'après un premier clic dans la page. La cloche ne marche que si le site est ouvert.
+- **L'e-mail**, à l'adresse du compte de chaque administrateur (pas à celui qui a fait la demande), avec un bouton vers le
+  bon onglet. Contre les rafales : 10 par heure et 60 par jour au plus et par administrateur, 3 par heure pour une même
+  demande ; au-delà, seule la cloche montre la suite. Une demande déjà traitée ne donne plus d'e-mail.
 
 **Dans l'espace Administration :**
 
@@ -675,6 +687,7 @@ en secours (table `annonces`, colonnes `statut` et `motif_refus`), mais sans e-m
 | Les photos ne partent pas (« Action non autorisée pour ce compte ») | Supabase → « Last migration » ; **Storage** → le compartiment **photos-annonces** existe ? | Envoyer une capture : les règles du stockage des photos ne sont probablement pas installées |
 | « relation … does not exist » ou « column … does not exist » | Supabase → « Last migration » | La base n'a pas reçu la dernière migration (voir plus haut) |
 | E-mail de mot de passe oublié jamais reçu | Dossier « courriers indésirables » ; Brevo → **Transactional** → **Logs** ; Supabase → **Authentication** → **Logs** | Rien dans Brevo : vérifier Supabase → **Authentication** → **Emails** → **SMTP Settings** (voir [Lancement public](#lancement-public--sécurité-étape-9e), étape 2 ; une clé SMTP de Brevo supprimée ou changée l'arrête) |
+| L'équipe n'est pas prévenue d'une nouvelle demande (pas de cloche, ou pas d'e-mail) | Cloche : la personne est-elle dans Administration → **Équipe**, et a-t-elle donné son code depuis sa connexion ? E-mail : courriers indésirables, adresse de son compte ; Supabase → **Table Editor** → `notifications`, lignes `equipe` | Pas de cloche : ouvrir **Administration** et donner le code. Ligne `inutile` : la demande était déjà traitée. Aucune ligne : plus de 10 e-mails dans l'heure (la cloche les montre). Ligne `a_envoyer` ou `echec` : voir la ligne suivante |
 | Les e-mails du site (messages, visites, alertes) n'arrivent pas | `https://www.360immo.ci/api/notifications` ; courriers indésirables ; Brevo → **Transactional** → **Logs** ; Vercel → **Logs** (lignes « E-mails : ») | `"regle":false` : ajouter les réglages manquants (voir [Envoi des e-mails](#envoi-des-e-mails-brevo)) puis **Redeploy**. « Brevo 401 … unrecognised IP address » : Brevo → **Settings** → **Sécurité** → **IPs autorisées** → **Désactiver pour les clés API** (les serveurs de Vercel changent d'adresse). Autre « Brevo 401 » : clé de Brevo fausse ou désactivée. « sender » : `EMAIL_EXPEDITEUR` absente de la liste des expéditeurs de Brevo, ou pas encore **Vérifié** (étape 1 de [Envoi des e-mails](#envoi-des-e-mails-brevo)). Le message exact : Supabase → **Table Editor** → table `notifications` → colonne `erreur` de l'e-mail. Une fois corrigé, ouvrir `https://www.360immo.ci/api/notifications` envoie ce qui attend (`"envoyes"`) ; chaque e-mail est essayé 5 fois au plus, pendant 3 jours |
 | Pas de lien « Administration » dans Mon Espace | Un membre de l'équipe : onglet **Équipe** de l'espace Administration. Personne dans l'équipe : Supabase → **Table Editor** → `profils` → votre ligne : `role` | Donner l'accès depuis l'onglet Équipe ; ou mettre `admin`, **Save**. Puis recharger Mon Espace (voir [l'espace Administration](#vérifier-les-annonces--lespace-administration)) |
 | Une personne ne peut plus publier ni écrire (« Votre compte est suspendu ») | Administration → **Comptes** : chercher la personne | Le motif est sur sa carte. **Réactiver le compte** si la suspension n'a plus lieu d'être |

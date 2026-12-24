@@ -28,6 +28,7 @@ import { MAX_PHOTOS } from "@/lib/photos";
 import {
   TYPES_BIEN, identiques, plusieursPossibles, regles, reglesPour, typeDeCle, type Transaction, type UniteLoyer,
 } from "@/lib/regles-biens";
+import { relancerEmails } from "@/lib/relance-emails";
 import { decomposer } from "@/lib/telephone";
 import FenetreDoublons from "./FenetreDoublons";
 import Photos, { type PhotoFormulaire } from "./Photos";
@@ -315,6 +316,8 @@ export default function Formulaire({ profil, agence, email, annonce: initiale, e
       if (nouvelles.length || aReordonner.length) a = (await lireAnnonce(a.id)) ?? a;
       setAnnonce(a);
       signaler(a.id);
+      // à vérifier : l'équipe est prévenue tout de suite (une fois les photos envoyées)
+      if (a.statut === "en_attente") relancerEmails();
       window.history.replaceState(null, "", `/publier?annonce=${a.id}`);
       if (action === "envoyer") return envoyee(a);
       setMessage({

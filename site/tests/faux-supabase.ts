@@ -1057,7 +1057,28 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
             + [...f.profils.values()].filter((p) => p.demande_agence && p.role === "particulier").length
             + f.verifications.filter((v) => v.statut === "soumise").length
           : 0;
-        return json({ messages, visites, rappels, moderation });
+        // la cloche de l'équipe (mêmes règles que demandes_equipe : supabase/migrations/…_alertes_equipe.sql)
+        const nomComplet = (id: unknown) => { const p = f.profils.get(String(id)); return [p?.prenom, p?.nom].filter(Boolean).join(" ") || "Sans nom"; };
+        const signalees = [...new Set(f.signalements.filter((g) => g.statut === "a_traiter").map((g) => String(g.annonce_id)))];
+        const enAttente = f.annonces.filter((a) => a.statut === "en_attente");
+        const agences = [...f.profils.values()].filter((p) => p.demande_agence && p.role === "particulier");
+        const aVerifier = f.verifications.filter((v) => v.statut === "soumise");
+        const aLire = f.contacts.filter((c) => c.statut === "nouvelle");
+        const aVisiter = f.visitesAgent.filter((v) => v.statut === "a_planifier");
+        const equipe = equipeConfirmee ? {
+          a_verifier: enAttente.length, signalees: signalees.length, documents: aVerifier.length, contacts: aLire.length,
+          demandes_agence: agences.length, biens_a_visiter: aVisiter.length,
+          dernieres: [
+            ...enAttente.map((a) => ({ genre: "annonce", titre: a.titre, detail: f.lieux.communes.find((c) => c.id === a.commune_id)?.nom ?? null, le: a.envoyee_le ?? a.modifie_le ?? a.cree_le })),
+            ...signalees.map((id) => { const a = f.annonces.find((x) => x.id === id); return { genre: "signalement", titre: a?.titre, detail: a?.reference,
+              le: f.signalements.filter((g) => g.annonce_id === id).map((g) => String(g.cree_le)).sort().at(-1) }; }),
+            ...aVerifier.map((v) => ({ genre: "document", titre: nomComplet(v.profil_id), detail: v.type, le: v.cree_le })),
+            ...aLire.map((c) => ({ genre: "contact", titre: c.nom, detail: c.sujet, le: c.cree_le })),
+            ...agences.map((p) => ({ genre: "agence", titre: p.demande_agence, detail: nomComplet(p.id), le: p.demande_agence_le })),
+            ...aVisiter.map((v) => ({ genre: "visite", titre: (v.annonce as Ligne | null)?.titre, detail: (v.annonce as Ligne | null)?.reference, le: v.cree_le })),
+          ].sort((x, y) => (String(x.le) < String(y.le) ? 1 : -1)).slice(0, 10),
+        } : null;
+        return json({ messages, visites, rappels, moderation, equipe });
       }
       if (fonction === "repondre_visite") {
         const v = f.visites.find((x) => x.id === corps?.visite);

@@ -8,6 +8,7 @@
 import { supabase } from "./supabase";
 import { cheminVignette, fichiersPhoto, type Vitrine } from "./annonces-en-ligne";
 import { cleType, typeDeCle, type Transaction, type UniteLoyer } from "./regles-biens";
+import { relancerEmails } from "./relance-emails";
 
 export type Statut = "brouillon" | "en_attente" | "publiee" | "refusee" | "archivee";
 
@@ -219,6 +220,7 @@ export async function reordonnerPhotos(photos: PhotoEnregistree[]) {
 export async function changerStatut(id: string, statut: "brouillon" | "en_attente" | "archivee") {
   const { error } = await client().from("annonces").update({ statut }).eq("id", id);
   if (error) throw error;
+  if (statut === "en_attente") relancerEmails(); // l'équipe est prévenue tout de suite
 }
 
 export async function renouveler(id: string) {

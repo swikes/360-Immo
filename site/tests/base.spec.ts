@@ -71,7 +71,7 @@ test("Fonctions à pleins droits (security definer) : seules celles prévues son
   expect(await appelables("authenticated")).toEqual([...publiques, ...comptes].sort());
   // jamais depuis le site : e-mails, journal, fiche d'un compte, envoi des e-mails et ménage du matin, formulaire Contact
   // (après le contrôle anti-robot du serveur, app/api/contact) : clé secrète
-  for (const interne of ["envoyer_contact", "contact_annonce", "prevenir_compte", "noter_action_equipe", "fiche_compte", "notifications_a_envoyer", "documents_a_supprimer",
+  for (const interne of ["envoyer_contact", "contact_annonce", "prevenir_compte", "prevenir_equipe", "demandes_equipe", "noter_action_equipe", "fiche_compte", "notifications_a_envoyer", "documents_a_supprimer",
     "semblables", "photos_ailleurs", "annonces_marche", "relever_prix", "effacer_vieux_emails", "noter_tache", "etat_surveillance",
     // offres payantes : seul le serveur du site confirme un paiement (après l'agrégateur) ; tâche du matin
     "paiement_a_payer", "confirmer_paiement", "echec_paiement", "appliquer_offre", "faire_remontee", "ajouter_premium",
@@ -3162,4 +3162,117 @@ test("Nouveau nom « 360Immo.ci » : plus d'ancien nom dans les pages, les artic
     where p.pronamespace = 'public'::regnamespace and p.prosrc like '%360Immo%'`);
   expect(recreees.length).toBeGreaterThan(5);
   expect(recreees.filter((x) => !x.reglages?.includes('search_path=""'))).toEqual([]);
+});
+
+test("Alertes de l'équipe : e-mail à chaque demande (annonce, documents, agence, signalement), sans rafale ni e-mail inutile ; cloche réservée à l'équipe", async () => {
+  type Alerte = { profil_id: string; cle: string; statut: string; donnees: Record<string, unknown> };
+  const alertes = (evenement?: string) => lignes<Alerte>(
+    "select profil_id, cle, statut, donnees from public.notifications where modele = 'equipe' and ($1::text is null or donnees ->> 'evenement' = $1) order by cree_le, id",
+    [evenement ?? null]);
+  const vider = () => db.query("delete from public.notifications");
+  type Equipe = Record<string, number> & { dernieres: { genre: string; titre: string; detail: string | null; le: string }[] };
+  const cloche = async (compte: string) =>
+    (await en(db, compte, () => lignes<{ e: Equipe | null }>("select public.compteurs() -> 'equipe' as e")))[0].e;
+  const prendre = async () => {
+    await db.exec("set role service_role");
+    try {
+      return (await lignes<{ l: { modele: string; email: string; donnees: Record<string, unknown> }[] }>("select public.notifications_a_envoyer(200) as l"))[0].l;
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  // Les administrateurs des essais précédents ne comptent pas ici : un seul autre, plus un suspendu
+  const autres = (await lignes<{ id: string }>("select id from public.profils where role = 'admin' and id <> $1", [admin])).map((x) => x.id);
+  await db.query("update public.profils set role = 'particulier' where id = any($1)", [autres]);
+  const second = await inscrire(db, { prenom: "Second", nom: "Équipe" }, "admin");
+  const suspendu = await inscrire(db, { prenom: "Suspendu", nom: "Équipe" }, "admin");
+  await db.query("update public.profils set suspendu_le = now() where id = $1", [suspendu]);
+  await vider();
+
+  // Annonce : pas de brouillon ; envoyée → un e-mail par administrateur, avec de quoi décider s'il faut se presser
+  const aya = await inscrire(db, { prenom: "Aya", nom: "Touré", telephone: "+225 07 91 82 73 64" });
+  const a = await en(db, aya, async () => creerAnnonce(db, await annonceType(db, { titre: "Alerte villa", statut: "brouillon", prix: 300000 })));
+  expect(await alertes()).toEqual([]);
+  const statut = (s: string) => en(db, aya, () => db.query("update public.annonces set statut = $2 where id = $1", [a.id, s]));
+  await statut("en_attente");
+  let recues = await alertes();
+  expect(recues.map((x) => x.profil_id).sort()).toEqual([admin, second].sort());
+  expect(recues[0].donnees).toMatchObject({
+    evenement: "annonce", id: a.id, annonce: { titre: "Alerte villa", reference: a.reference }, prix: 300000, annonceur: "Aya Touré",
+    agence: null, reverification: false,
+  });
+  // Retirée puis renvoyée avant l'envoi : le même e-mail suffit
+  await statut("brouillon");
+  await statut("en_attente");
+  expect(await alertes()).toHaveLength(2);
+  // Déjà traitée quand l'envoi passe : plus d'e-mail
+  await db.query("update public.annonces set statut = 'publiee' where id = $1", [a.id]);
+  expect((await prendre()).filter((x) => x.modele === "equipe")).toEqual([]);
+  expect((await alertes()).map((x) => x.statut)).toEqual(["inutile", "inutile"]);
+  // En ligne, prix très différent : revérification
+  await vider();
+  await en(db, aya, () => db.query("update public.annonces set prix = 900000 where id = $1", [a.id]));
+  recues = await alertes("annonce");
+  expect(recues).toHaveLength(2);
+  expect(recues[0].donnees).toMatchObject({ reverification: true, prix: 900000 });
+  expect((await prendre()).map((x) => x.modele)).toEqual(["equipe", "equipe"]);
+  // Renvoyée sans cesse : 3 e-mails par heure au plus pour la même annonce
+  await db.query("update public.notifications set statut = 'envoyee'");
+  for (let i = 0; i < 4; i++) {
+    await statut("brouillon");
+    await statut("en_attente");
+    await db.query("update public.notifications set statut = 'envoyee'");
+  }
+  expect((await alertes("annonce")).filter((x) => x.profil_id === admin)).toHaveLength(3);
+  // Beaucoup d'annonces d'un coup : 10 e-mails par heure au plus et par administrateur ; un administrateur n'est pas prévenu des siennes
+  await vider();
+  for (let i = 0; i < 12; i++) {
+    await en(db, aya, async () => creerAnnonce(db, await annonceType(db, { titre: `Alerte rafale ${i}`, statut: "en_attente" })));
+  }
+  expect((await alertes()).filter((x) => x.profil_id === admin)).toHaveLength(10);
+  await vider();
+  await en(db, second, async () => creerAnnonce(db, await annonceType(db, { titre: "Alerte de l'équipe", statut: "en_attente" })));
+  expect((await alertes()).map((x) => x.profil_id)).toEqual([admin]);
+
+  // Compte agence : à l'inscription, ou plus tard depuis Mon Espace ; rien si la demande est annulée
+  await vider();
+  const agence = await inscrire(db, { prenom: "Bintou", nom: "Sanogo", telephone: "+225 05 91 82 73 64", agence: "Alerte Immobilier" });
+  expect((await alertes("agence")).map((x) => x.donnees.agence)).toEqual(["Alerte Immobilier", "Alerte Immobilier"]);
+  expect((await alertes("agence"))[0].donnees).toMatchObject({ nom: "Bintou Sanogo", telephone: "+225 05 91 82 73 64", id: agence });
+  await en(db, agence, () => db.query("update public.profils set demande_agence = null where id = $1", [agence]));
+  expect((await prendre()).filter((x) => x.modele === "equipe")).toEqual([]);
+  await en(db, aya, () => db.query("update public.profils set demande_agence = 'Aya Immo' where id = $1", [aya]));
+  expect((await alertes("agence")).filter((x) => x.donnees.agence === "Aya Immo")).toHaveLength(2);
+  await en(db, aya, () => db.query("update public.profils set prenom = 'Ayah' where id = $1", [aya]));   // autre changement : rien
+  expect((await alertes("agence")).filter((x) => x.donnees.id === aya)).toHaveLength(2);
+
+  // Signalement (visiteur sans compte) et documents
+  await vider();
+  await db.query("update public.annonces set statut = 'publiee' where id = $1", [a.id]);
+  await en(db, null, () => db.query("select public.signaler_annonce($1, 'arnaque', 'Il demande de payer avant la visite.')", [a.id]));
+  expect((await alertes("signalement"))[0].donnees).toMatchObject({
+    motif: "arnaque", message: "Il demande de payer avant la visite.", annonce: { titre: "Alerte villa", reference: a.reference } });
+  await db.query("insert into public.verifications (profil_id, type, fichiers) values ($1, 'identite', '[]')", [koffi]);
+  expect((await alertes("document")).map((x) => [x.donnees.type, x.donnees.nom])).toEqual([["identite", "Koffi Yao"], ["identite", "Koffi Yao"]]);
+
+  // La cloche : l'équipe seulement (avec son code) ; nombres et dernières demandes, la plus récente d'abord
+  expect(await cloche(aya)).toBeNull();
+  const vue = (await cloche(admin))!;
+  const compte = async (sql: string) => (await lignes<{ n: number }>(`select count(*)::int as n from ${sql}`))[0].n;
+  expect(vue).toMatchObject({
+    a_verifier: await compte("public.annonces where statut = 'en_attente'"),
+    signalees: await compte("(select distinct annonce_id from public.signalements where statut = 'a_traiter') x"),
+    documents: await compte("public.verifications where statut = 'soumise'"),
+    contacts: await compte("public.demandes_contact where statut = 'nouvelle'"),
+    demandes_agence: await compte("public.profils where demande_agence is not null and role = 'particulier'"),
+    biens_a_visiter: await compte("public.visites_agent where statut = 'a_planifier'"),
+  });
+  expect(vue.dernieres).toHaveLength(10);
+  expect(vue.dernieres.slice(0, 3).map((d) => [d.genre, d.titre, d.detail])).toEqual([
+    ["document", "Koffi Yao", "identite"], ["signalement", "Alerte villa", a.reference], ["agence", "Aya Immo", "Ayah Touré"]]);
+  const dates = vue.dernieres.map((d) => Date.parse(d.le));
+  expect(dates).toEqual([...dates].sort((x, y) => y - x));
+
+  await db.query("delete from public.profils where id = any($1)", [[second, suspendu]]);
+  await db.query("update public.profils set role = 'admin' where id = any($1)", [autres]);
 });

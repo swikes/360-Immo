@@ -6,6 +6,8 @@
  * un autre compte reçoit « Réservé à l'équipe 360Immo.ci ».
  */
 import type { AnnonceSemblable } from "./annonces";
+import { relancerEmails } from "./relance-emails";
+import type { MotifSignalement } from "./signalement";
 import { supabase } from "./supabase";
 
 function client() {
@@ -22,19 +24,12 @@ async function rpc<T>(fonction: string, parametres?: Record<string, unknown>): P
 
 // ══ Signaler une annonce (visiteurs, avec ou sans compte) ══
 
-export type MotifSignalement = "arnaque" | "indisponible" | "photos" | "prix" | "doublon" | "autre";
+export { MOTIFS_SIGNALEMENT, type MotifSignalement } from "./signalement";
 
-export const MOTIFS_SIGNALEMENT: Record<MotifSignalement, { texte: string; aide: string }> = {
-  arnaque: { texte: "Arnaque ou demande d'argent suspecte", aide: "On vous demande de payer avant la visite, le bien semble ne pas exister…" },
-  indisponible: { texte: "Bien déjà loué ou vendu", aide: "L'annonceur vous a dit que le bien n'est plus disponible." },
-  photos: { texte: "Photos ou description trompeuses", aide: "Le bien ne ressemble pas à l'annonce, photos prises ailleurs…" },
-  prix: { texte: "Prix faux ou trompeur", aide: "Le prix annoncé n'est pas le vrai prix, frais cachés…" },
-  doublon: { texte: "Annonce en double", aide: "Le même bien est publié plusieurs fois." },
-  autre: { texte: "Autre raison", aide: "Expliquez en quelques mots." },
-};
-
-export const signalerAnnonce = (annonce: string, motif: MotifSignalement, message: string) =>
-  rpc<void>("signaler_annonce", { annonce, motif, message: message.trim() || null });
+export async function signalerAnnonce(annonce: string, motif: MotifSignalement, message: string): Promise<void> {
+  await rpc<void>("signaler_annonce", { annonce, motif, message: message.trim() || null });
+  relancerEmails(); // l'équipe est prévenue tout de suite
+}
 
 // ══ Espace de l'équipe ══
 

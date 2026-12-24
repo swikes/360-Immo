@@ -11,6 +11,7 @@
  * le dossier public « logos ». Les photos sont réduites avant l'envoi (lisibles, mais légères en 3G) ; un PDF part tel quel.
  */
 import { reduirePhoto, taille } from "./photos";
+import { relancerEmails } from "./relance-emails";
 import { supabase } from "./supabase";
 import type { Compte } from "./admin";
 
@@ -135,6 +136,7 @@ export async function demanderVerification(
     await rpc<string>("demander_verification", {
       type, annonce: options.annonce ?? null, fichiers: envoyes, note: options.note?.trim() || null,
     });
+    relancerEmails(); // l'équipe est prévenue tout de suite
   } catch (e) {
     await supprimer(envoyes);
     throw e;

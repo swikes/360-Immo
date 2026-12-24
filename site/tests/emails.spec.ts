@@ -206,6 +206,45 @@ test("Être rappelé : nom, numéro, moment, message, lien vers Mon Espace → R
   expect(e.texte).toContain(`Voir la demande : ${SITE}/mon-espace?section=rappels`);
 });
 
+test("Nouvelle demande, à l'équipe : annonce (nouvelle ou modifiée), documents, compte agence, signalement ; bouton vers le bon onglet", () => {
+  const equipe = (donnees: Record<string, unknown>) => composerEmail(notif("equipe", donnees, { email: "equipe@360immo.ci", prenom: "Fanta" }), SITE);
+  const pied = "Vous recevez cet e-mail parce que vous faites partie de l'équipe 360Immo.ci.";
+  const nouvelle = { evenement: "annonce", id: "a1", annonce, prix: 450000, loyer_par: "mois", commune: "Cocody", annonceur: "Awa <Koné>", agence: null, reverification: false };
+  let e = equipe(nouvelle);
+  expect(e.sujet).toBe(`Annonce à vérifier — ${annonce.titre}`);
+  expect(e.a).toBe("equipe@360immo.ci");
+  expect(e.texte).toContain("Bonjour Fanta,");
+  expect(e.texte).toContain("Awa <Koné> a envoyé une annonce : elle attend votre accord pour être publiée.");
+  expect(e.html).toContain("Awa &lt;Koné&gt;");
+  expect(e.texte).toMatch(/Prix : 450\s000 FCFA \/ mois/);
+  expect(e.texte).toContain("Commune : Cocody");
+  expect(e.texte).not.toContain("Agence :");
+  expect(e.texte).toContain(`Vérifier l'annonce : ${SITE}/admin?section=verifier`);
+  expect(e.texte).toContain(pied);
+  expect(e.repondreA).toBeNull();
+  e = equipe({ ...nouvelle, loyer_par: null, reverification: true });
+  expect(e.sujet).toBe(`Annonce modifiée à vérifier — ${annonce.titre}`);
+  expect(e.texte).toContain("déjà en ligne");
+  expect(e.texte).not.toContain("FCFA /");
+
+  e = equipe({ evenement: "document", id: "v1", type: "identite", nom: "Koffi Yao", agence: null, annonce: null });
+  expect(e.sujet).toBe("Documents à vérifier (identité) — Koffi Yao");
+  expect(e.texte).toContain(`${SITE}/admin?section=documents`);
+  expect(e.texte).not.toContain("Annonce :");
+
+  e = equipe({ evenement: "agence", id: "p1", agence: "Sanogo Immobilier", nom: "Bintou Sanogo", telephone: "+225 05 11 22 33 44" });
+  expect(e.sujet).toBe("Demande de compte agence — Sanogo Immobilier");
+  expect(e.texte).toContain("Téléphone : +225 05 11 22 33 44");
+  expect(e.texte).toContain(`${SITE}/admin?section=agences`);
+
+  e = equipe({ evenement: "signalement", id: "a1", motif: "arnaque", message: "Il demande de payer.", annonce });
+  expect(e.sujet).toBe(`Annonce signalée — ${annonce.titre}`);
+  expect(e.texte).toContain("Raison : Arnaque ou demande d'argent suspecte");
+  expect(e.texte).toContain("Il demande de payer.");
+  expect(e.texte).toContain(`${SITE}/admin?section=signalements`);
+  expect(e.etiquette).toBe("equipe");
+});
+
 test("Contact : à l'équipe, sujet, coordonnées, message protégé ; réponse depuis l'Administration, jamais vers la personne depuis une boîte de l'équipe ; sans e-mail : la rappeler", async () => {
   const e = composerEmail(notif("contact", {
     demande: "d1", nom: "Aya Touré", email: "aya@exemple.ci", telephone: null, sujet: "arnaque", reference: "IMM-2026-01006",

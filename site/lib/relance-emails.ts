@@ -1,5 +1,6 @@
 /*
- * Après un message, une demande de visite ou une réponse : le site demande l'envoi immédiat des e-mails en attente
+ * Après un message, une demande de visite, une réponse, ou une demande à l'équipe (annonce ou documents à vérifier,
+ * compte agence, annonce signalée) : le site demande l'envoi immédiat des e-mails en attente
  * (app/api/notifications). Sans réponse, rien n'est perdu : l'envoi du matin s'en charge.
  */
 export function relancerEmails() {
