@@ -161,6 +161,14 @@ export async function payer(offre: CleOffre, annonce: string | null, automatique
   window.location.assign(corps.url);
 }
 
+/** Demande au serveur du site de relire ce paiement chez l'agrégateur (app/api/paiements/verifier) ; sans réponse,
+ *  l'avis de l'agrégateur ou le relevé du matin s'en chargent */
+export async function verifierPaiement(id: string): Promise<void> {
+  await fetch("/api/paiements/verifier", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paiement: id }),
+  }).catch(() => null);
+}
+
 /**
  * Une remontée : celles de l'abonnement d'abord, puis celles payées d'avance ; automatique : les suivantes tous les
  * « tousLes » jours (au choix pour une agence abonnée, tous les 3 jours avec un pack). Renvoie ce qui reste.

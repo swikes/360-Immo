@@ -73,6 +73,26 @@ test("Remonter mon annonce : offre choisie, paiement Mobile Money (simulé), re�
   await expect(fenetre(page).getByRole("radio", { name: /Premium 30 jours/ })).toBeChecked();
 });
 
+test("Retour avant la confirmation de l'opérateur : le site revérifie tout seul, puis affiche le paiement reçu", async ({ page }) => {
+  const f = await fauxSupabase(page);
+  const { marcory } = annonceur(f);
+  await seConnecter(page, "jean@exemple.ci", "/mon-espace?section=annonces");
+  await ouvrir(page, "Appartement 3 pièces à Marcory");
+  await appuyer(fenetre(page).getByRole("button", { name: /^Payer 1\s000 FCFA$/ }));
+  await expect(page).toHaveURL(/\/paiement\/simulation\?paiement=/);
+  // l'annonceur revient sans que l'agrégateur ait encore répondu
+  const p = f.paiements[0];
+  await page.goto(`/mon-espace?section=paiements&paiement=${p.id}`);
+  await expect(page.getByRole("status").filter({ hasText: "Paiement en attente de confirmation par l'opérateur" })).toBeVisible();
+  expect(marcory.remontee_le).toBeFalsy();
+  // l'opérateur confirme après la première vérification : affiché sans rien toucher
+  const verifications = () => f.demandes.filter((d) => d.chemin === "/api/paiements/verifier").length;
+  await expect.poll(verifications).toBeGreaterThanOrEqual(1);
+  p.agregateur = "payee";
+  await expect(page.getByRole("status").filter({ hasText: "Paiement reçu" })).toContainText("Annonce remontée en tête de la liste.", { timeout: 10_000 });
+  expect(verifications()).toBeGreaterThanOrEqual(2);
+});
+
 test("Premium : paiement refusé sans effet, puis payé (badge, 30 photos) ; pack automatique ; ce qui est payé d'avance", async ({ page }) => {
   const f = await fauxSupabase(page);
   const { jean, marcory, cocody } = annonceur(f);

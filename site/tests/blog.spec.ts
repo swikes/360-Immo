@@ -132,7 +132,7 @@ test("Article : chemin, auteur, sommaire, encadrés, liens, partage, à lire aus
   await expect(chemin.getByRole("link")).toHaveText(["Accueil", "Guide & Blog", "Guide acheteur"]);
   await expect(chemin.getByRole("link", { name: "Guide acheteur" })).toHaveAttribute("href", "/blog?categorie=acheteur");
   await expect(page.getByText("Par L'équipe 360Immo.ci")).toBeVisible();
-  await expect(page.getByText(/^Publié le \d+ \w+ \d{4}$/)).toBeVisible();
+  await expect(page.getByText(/^Publié le \d+ \S+ \d{4}$/)).toBeVisible();
   await expect(page.getByText(/^\d+ min de lecture$/)).toBeVisible();
   await expect(page.getByText(/Mis à jour le/)).toHaveCount(0);
   // sommaire : les titres de partie, avec des liens vers eux

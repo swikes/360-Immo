@@ -575,8 +575,9 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
     f.joursPremium.push({ profil_id: profil, jours: 30 });
     return "L'annonce n'est plus en ligne : vos 30 jours Premium sont gardés, à utiliser sur une autre de vos annonces.";
   };
-  // Le serveur du site : présenter le paiement (page simulée), puis la réponse de l'« agrégateur »
-  await page.route(/\/api\/paiements\/(payer|simulation)$/, async (route) => {
+  // Le serveur du site : présenter le paiement (page simulée), puis la réponse de l'« agrégateur » ; « verifier » :
+  // relit le paiement chez l'agrégateur, qui répond « p.agregateur » (rien : toujours en attente)
+  await page.route(/\/api\/paiements\/(payer|simulation|verifier)$/, async (route) => {
     const req = route.request();
     const corps = JSON.parse(req.postData() ?? "{}") as { paiement?: string; issue?: string; moyen?: string };
     f.demandes.push({ chemin: new URL(req.url()).pathname, methode: req.method(), corps, adresse: req.url() });
@@ -586,6 +587,13 @@ export async function fauxSupabase(page: Page): Promise<FauxSupabase> {
     if (!p) return json({ message: "Paiement inconnu." }, 404);
     if (req.url().endsWith("/payer")) {
       return json({ url: p.statut === "en_attente" ? `/paiement/simulation?paiement=${p.id}` : `/mon-espace?section=paiements&paiement=${p.id}` });
+    }
+    if (req.url().endsWith("/verifier")) {
+      if (p.statut === "en_attente" && p.agregateur === "payee") {
+        Object.assign(p, { statut: "payee", payee_le: new Date().toISOString(), moyen: "Wave" });
+        p.resultat = appliquerFaux(p);
+      }
+      return json({ statut: p.statut });
     }
     if (corps.issue === "payee") {
       if (p.statut !== "payee") {

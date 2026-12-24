@@ -1,10 +1,12 @@
 /*
  * Adresse de contrôle du site (lib/surveillance.ts), appelée toutes les 5 minutes par le service de surveillance
- * (UptimeRobot, voir DEPANNAGE.md) : la base répond-elle, la tâche du matin est-elle passée, les e-mails partent-ils ?
+ * (UptimeRobot, voir DEPANNAGE.md) : la base répond-elle, la tâche du matin est-elle passée, les e-mails partent-ils,
+ * les paiements ouverts sont-ils bien réglés ?
  * 200 : tout va bien ; 503 : la liste des problèmes. Rien de personnel dans la réponse.
  */
 import { createClient } from "@supabase/supabase-js";
 import { configEnvoi } from "@/lib/envoi-notifications";
+import { reglagesManquants } from "@/lib/paiements-serveur";
 import { ADRESSE_SITE } from "@/lib/site";
 import { bilanSante, type EtatBase } from "@/lib/surveillance";
 
@@ -24,5 +26,6 @@ export async function GET() {
   }
   const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: url };
   const emailsRegles = configEnvoi(env, ADRESSE_SITE).config !== null;
-  return reponse(bilanSante(data as EtatBase, emailsRegles));
+  const paiements = reglagesManquants({ ...env, NEXT_PUBLIC_PAIEMENTS: process.env.NEXT_PUBLIC_PAIEMENTS });
+  return reponse(bilanSante(data as EtatBase, emailsRegles, Date.now(), paiements));
 }

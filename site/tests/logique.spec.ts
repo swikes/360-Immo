@@ -258,6 +258,8 @@ test("Adresse de contrôle (lib/surveillance.ts) : tâche du matin de moins de 2
   // E-mails bloqués : un problème seulement si Brevo est réglé (sinon ils attendent exprès)
   expect(bilanSante({ tache_du_matin: "2026-10-19T07:00:02Z", emails_en_retard: 3 }, true, maintenant).problemes)
     .toEqual(["3 e-mail(s) en attente depuis plus de 26 heures : l'envoi par Brevo est en panne."]);
+  // paiements ouverts mais mal réglés : signalé
+  expect(bilanSante({ tache_du_matin: "2026-10-19T07:00:02Z", emails_en_retard: 0 }, true, maintenant, ["Clé absente"])).toMatchObject({ ok: false, problemes: ["Clé absente"] });
   expect(bilanSante({ tache_du_matin: "2026-10-19T07:00:02Z", emails_en_retard: 3 }, false, maintenant))
     .toMatchObject({ ok: true, emails: "pas encore réglés" });
 });
