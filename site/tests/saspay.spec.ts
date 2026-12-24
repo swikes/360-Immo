@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { adressePaiement, fournisseurRegle, reglagesManquants, statutActuel, type PaiementAPayer } from "../lib/paiements-serveur";
 import {
-  avisAuthentique, mettreAJour, ouvrirPage, reglagesSasPay, releverPaiements, traiterAvis, verifierPaiement, type PaiementAVerifier, type Rpc,
+  accueilAvis, avisAuthentique, mettreAJour, ouvrirPage, reglagesSasPay, releverPaiements, traiterAvis, verifierPaiement, type PaiementAVerifier, type Rpc,
 } from "../lib/saspay";
 import { avisSigne, CLE_ESSAI, fauxSasPay } from "./faux-saspay";
 
@@ -150,6 +150,34 @@ test("Avis de SasPay : signature et âge vérifiés sur le corps brut", () => {
   expect(verifier(brut, undefined, undefined, "")).toBe(false);
   for (const faux of [null, "", "00"]) expect(verifier(brut, faux)).toBe(false);
   for (const faux of [null, "", "abc", "1e9"]) expect(verifier(brut, undefined, faux)).toBe(false);
+});
+
+test("Adresse des avis : répond au contrôle de SasPay avant tout réglage, sans jamais accepter un avis non signé", async ({ request }) => {
+  const secret = "whsec_essai";
+  const { brut, entetes } = avisSigne(secret, "transaction.success", { id: "t" });
+  const essai = avisSigne(secret, "webhook.test", {});
+  const accueil = (corps: string, e: Partial<typeof entetes> = {}, cle: string | undefined = secret) =>
+    accueilAvis(corps, e["X-Webhook-Signature"] ?? null, e["X-Webhook-Timestamp"] ?? null, cle);
+  expect(accueil(brut, entetes)).toBe("traiter");
+  expect(accueil(essai.brut, essai.entetes)).toBe("traiter");
+  // avis de paiement sans signature ou mal signé, avis d'essai signé avec un autre secret (mauvaise copie) : refusés
+  expect(accueil(brut)).toBe("refuser");
+  expect(accueil(brut, entetes, "autre")).toBe("refuser");
+  expect(accueil(essai.brut, essai.entetes, "autre")).toBe("refuser");
+  // simple contrôle de l'adresse
+  for (const corps of ["", "{}", "null", "ping", JSON.stringify({ event: "webhook.test" })]) expect(accueil(corps)).toBe("ignorer");
+  // secret pas encore réglé : le contrôle passe, un avis de paiement sera renvoyé plus tard
+  expect(accueilAvis(essai.brut, "x", "1", undefined)).toBe("ignorer");
+  expect(accueilAvis(brut, entetes["X-Webhook-Signature"], entetes["X-Webhook-Timestamp"], undefined)).toBe("plus_tard");
+  expect(accueilAvis(brut, entetes["X-Webhook-Signature"], entetes["X-Webhook-Timestamp"], "")).toBe("plus_tard");
+
+  // le vrai serveur du site, sans secret réglé (comme au moment d'enregistrer l'adresse chez SasPay)
+  const adresse = "/api/paiements/saspay";
+  expect((await request.get(adresse)).status()).toBe(200);
+  expect((await request.head(adresse)).status()).toBe(200);
+  expect((await request.post(adresse)).status()).toBe(200);
+  expect((await request.post(adresse, { data: essai.brut, headers: essai.entetes })).status()).toBe(200);
+  expect((await request.post(adresse, { data: brut, headers: entetes })).status()).toBe(503);
 });
 
 test("Avis de SasPay : retrouve l'achat, relit avant de confirmer ; renvoyé en cas de panne ; les autres avis sont ignorés", async () => {
